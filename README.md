@@ -1,22 +1,27 @@
 # RaidFrames
 
-One grid for party and raid in World of Warcraft 1.12.1, in place of the party
-frames and the game's own group frames.
+One clean grid for party and raid in World of Warcraft 1.12.1, in place of the
+party frames and the game's own group frames.
 
 ## Features
 
 - **Click:** left-click targets (or casts the spell on your cursor), right-click
   opens the menu; hovering makes the member your mouseover.
-- **Missing health** as text, out-of-range members dimmed, names in class colour.
-- **Corners:** red on the member your enemy target attacks, and one for a heal
-  over time or a shield.
-- **Buffs and debuffs** inside each member: heals and your own first,
-  the debuffs you can remove first, `+N` for the rest.
-- **Sizes:** width, height, scale and gaps, set on its page; a test grid of 40
-  sample members to set them by.
+- **Clean members:** the name in the middle with the health under it (missing,
+  percent or none), class colours, out-of-range members dimmed, and a thin mana
+  bar only on those who use mana (or on everyone, or on no one).
+- **Dispel border:** a member's border lights up in the debuff's colour when you
+  can remove it.
+- **Aggro strip:** red on a member an enemy in view attacks: your target's
+  target and every enemy nameplate's.
+- **Your buffs** along the top (your heals over time and shields first), up to
+  three **debuffs** along the bottom (the ones you can remove first, `+N` for
+  the rest), and a corner for a heal over time someone else cast.
+- **Previews:** a party of five or a raid of forty sample members to set the
+  look and the sizes by, with a handle to drag the grid.
 
-Every feature has a switch on its page in AddOn Options; `/fraid` opens it.
-Ctrl+Shift moves the grid.
+Everything is on its page in AddOn Options, with the sizes on its Layout page;
+`/fraid` or `/raidframes` opens it. Ctrl+Shift moves the grid.
 
 ## Requirements
 

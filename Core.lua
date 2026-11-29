@@ -6,12 +6,21 @@ local _, R = ...
 RaidFramesDB = RaidFramesDB or {} -- restored first: LoadSavedVariablesFirst
 local db = RaidFramesDB
 
--- The page's switches and sliders, filled in here: the grid starts before the
--- Settings window registers the page.
-R.DEFAULTS = { enabled = true, aggro = true, hots = true, buffs = true, debuffs = true,
+-- The page's rows, filled in here: the grid starts before the Settings window
+-- registers the page. 1.1.0 is the clean grid (the user's choice, 2026-11-29):
+-- up to three of your own buffs and three debuffs, a thin bar for mana only.
+R.DEFAULTS = { enabled = true, aggro = true, hots = true, dispel = true, buffs = true, debuffs = true,
+    healthText = "MISSING", powerBar = "MANA", textSize = 10,
     width = 58, height = 35, scale = 1.05, gapX = 2, gapY = 3,
-    buffCount = 8, buffSize = 14, debuffCount = 8, debuffSize = 12 }
-for key, value in pairs(R.DEFAULTS) do if db[key] == nil then db[key] = value end end
+    buffMax = 3, buffIcon = 9, debuffMax = 3, debuffSize = 12 }
+-- One sweep clears every saved key nothing owns (KNOWN_PATTERNS KP-64); so 1.0's
+-- buffCount, debuffCount and buffSize go, and the clean grid's numbers apply.
+for key in pairs(db) do
+    if R.DEFAULTS[key] == nil then db[key] = nil end
+end
+for key, value in pairs(R.DEFAULTS) do
+    if type(db[key]) ~= type(value) then db[key] = value end
+end
 
 -- What a page row runs when its value changes: R.apply[key]().
 R.apply = {}

@@ -1,5 +1,6 @@
--- The grid: the roster, the events, the test grid, moving it, and the game's
--- own party frames and group grid kept out of the way while it is on.
+-- The grid: the roster, the events, who enemies attack, the previews, moving
+-- it, and the game's own party frames and group grid kept out of the way while
+-- it is on.
 local _, R = ...
 if not R.apply then return end
 
@@ -9,7 +10,16 @@ for i = 1, 40 do RAID[i] = "raid" .. i end
 -- While a member shows: only its own unit events (### frame:RegisterUnitEvent).
 local UNIT_EVENTS = { "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_POWER_UPDATE", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER",
     "UNIT_NAME_UPDATE", "UNIT_CONNECTION", "UNIT_IN_RANGE_UPDATE", "UNIT_AURA_DELTA" }
-local GROUP_EVENTS = { "PARTY_LEADER_CHANGED", "RAID_TARGET_UPDATE", "PLAYER_TARGET_CHANGED" }
+local GROUP_EVENTS = { "PARTY_LEADER_CHANGED", "RAID_TARGET_UPDATE" }
+-- Aggro: the enemies in view are your target and every nameplate; their targets
+-- are "<token>target" (### Unit tokens (nameplateN): the tokens chain), and
+-- UNIT_TARGET says when one changes (### UNIT_TARGET event).
+local ENEMIES, TARGET_OF = { "target" }, { target = "targettarget" }
+for i = 1, 40 do
+    ENEMIES[i + 1] = "nameplate" .. i
+    TARGET_OF[ENEMIES[i + 1]] = ENEMIES[i + 1] .. "target"
+end
+local AGGRO_EVENTS = { "PLAYER_TARGET_CHANGED", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED" }
 
 local grid = CreateFrame("Frame", "RaidFramesMain", UIParent)
 grid:SetMovable(true)
@@ -17,9 +27,19 @@ grid:SetClampedToScreen(true)
 grid:SetFrameStrata("LOW")
 grid:Hide()
 
+-- Ctrl+Shift, or a preview, shows a handle over the grid; dragging it moves the grid.
+local handle = CreateFrame("Frame", nil, grid)
+handle:SetAllPoints(grid)
+handle:SetFrameStrata("DIALOG")
+handle:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
+handle:SetBackdropColor(0.2, 0.6, 1, 0.45)
+handle:EnableMouse(true)
+handle:Hide()
+
 local buttons, count = {}, {} -- buttons[g][m]; members per group in this pass
-local units, byUnit = {}, {}   -- the shown members' tokens; token -> button
-local test, owned, pending
+local units, byUnit, byGUID = {}, {}, {} -- the shown members' tokens; token -> button; GUID -> button
+local aims, hits = {}, {} -- an enemy token -> the GUID it attacks; a GUID -> how many enemies attack it
+local preview, held, owned, pending -- preview: "party" or "raid"
 -- What the last pass registered and laid out. A roster pass (many a second in
 -- a battleground) does both again only when they change; a page row forgets them.
 local listened, fitted
@@ -47,13 +67,35 @@ end
 
 local function Clear(b)
     if not b.unit and not b:IsShown() then return end
-    b.unit, b.name = nil, nil
+    b.unit, b.name, b.guid = nil, nil, nil
     b:SetAttribute("unit", nil)
     b:Hide()
 end
 
-local function Hostile()
-    return db.aggro and UnitCanAttack("player", "target") and UnitExists("targettarget") and true or false
+local function Attacked(b) return b.guid ~= nil and hits[b.guid] ~= nil end
+
+-- What enemy `token` attacks now: its target, while you can attack it. `gone`:
+-- its nameplate is leaving (the token still names it during the event).
+local function Aim(token, gone)
+    local old, new = aims[token], nil
+    if not gone and UnitCanAttack("player", token) then new = UnitGUID(TARGET_OF[token]) end
+    if old == new then return end
+    aims[token] = new
+    if old then
+        local n = hits[old] - 1
+        hits[old] = n > 0 and n or nil
+        if byGUID[old] then R.Aggro(byGUID[old], hits[old]) end
+    end
+    if new then
+        hits[new] = (hits[new] or 0) + 1
+        if byGUID[new] then R.Aggro(byGUID[new], true) end
+    end
+end
+
+local function Calm()
+    table.wipe(aims)
+    table.wipe(hits)
+    for _, b in pairs(byUnit) do R.Aggro(b, false) end
 end
 
 -- A member's button changes only when its member, name, rank or online state did.
@@ -62,17 +104,21 @@ local function Assign(g, unit, name, class, rank, online)
     if m > 5 then return end
     count[g] = m
     local b = Get(g, m)
+    local guid = UnitGUID(unit)
     units[#units + 1], byUnit[unit] = unit, b
-    if b.unit == unit and b.name == name and b.rank == rank and b.online == online and b:IsShown() then return end
-    b.unit, b.name, b.class, b.rank, b.online = unit, name, class, rank, online
+    if guid then byGUID[guid] = b end
+    if b.unit == unit and b.name == name and b.rank == rank and b.online == online and b.guid == guid
+        and b:IsShown() then return end
+    b.unit, b.name, b.class, b.rank, b.online, b.guid = unit, name, class, rank, online, guid
     b:SetAttribute("unit", unit)
     b:Show()
-    R.Refresh(b, Hostile())
+    R.Refresh(b, Attacked(b))
 end
 
--- Unit events for exactly the shown members; the group's own events only in a group.
--- `key` names the set of tokens: the raid's are raid1 to raidN, the party's
--- player and party1 to partyN.
+-- Unit events for exactly the shown members; the group's own events, and the
+-- enemies' targets while the aggro strip is on, only in a group. `key` names
+-- the set of tokens: the raid's are raid1 to raidN, the party's player and
+-- party1 to partyN.
 local function Listen(key)
     if key == listened then return end
     listened = key
@@ -81,9 +127,18 @@ local function Listen(key)
         if on then grid:RegisterUnitEvent(e, unpack(units)) else grid:UnregisterEvent(e) end
     end
     for _, e in ipairs(GROUP_EVENTS) do
-        if on and (db.aggro or e ~= "PLAYER_TARGET_CHANGED") then grid:RegisterEvent(e) else grid:UnregisterEvent(e) end
+        if on then grid:RegisterEvent(e) else grid:UnregisterEvent(e) end
     end
-    if on and db.aggro then grid:RegisterUnitEvent("UNIT_TARGET", "target") else grid:UnregisterEvent("UNIT_TARGET") end
+    local aggro = on and db.aggro
+    for _, e in ipairs(AGGRO_EVENTS) do
+        if aggro then grid:RegisterEvent(e) else grid:UnregisterEvent(e) end
+    end
+    if not aggro then
+        grid:UnregisterEvent("UNIT_TARGET")
+        return Calm()
+    end
+    grid:RegisterUnitEvent("UNIT_TARGET", unpack(ENEMIES))
+    for i = 1, #ENEMIES do Aim(ENEMIES[i]) end
 end
 
 -- The holder's size and scale, its top left kept on screen through a scale change.
@@ -105,10 +160,11 @@ end
 -- Everyone in the group, raid groups as columns, the party as one.
 local function Roster()
     pending = nil
-    if test or not db.enabled then return end
+    if preview or not db.enabled then return end
     for g = 1, 8 do count[g] = 0 end
     table.wipe(units)
     table.wipe(byUnit)
+    table.wipe(byGUID)
     local raid = GetNumRaidMembers()
     if raid > 0 then
         for i = 1, raid do
@@ -149,9 +205,12 @@ grid:SetScript("OnEvent", function(_, e, unit, a2)
         elseif e == "UNIT_CONNECTION" then R.Health(b); R.Range(b, UnitInRange(unit))
         elseif e == "UNIT_DISPLAYPOWER" then R.Power(b)
         else R.Power(b, a2) end
-    elseif e == "PLAYER_TARGET_CHANGED" or e == "UNIT_TARGET" then
-        local hostile = Hostile()
-        for _, member in pairs(byUnit) do R.Aggro(member, hostile) end
+    elseif e == "UNIT_TARGET" or e == "NAME_PLATE_UNIT_ADDED" then
+        Aim(unit)
+    elseif e == "NAME_PLATE_UNIT_REMOVED" then
+        Aim(unit, true)
+    elseif e == "PLAYER_TARGET_CHANGED" then
+        Aim("target")
     elseif e == "RAID_TARGET_UPDATE" then
         for token, member in pairs(byUnit) do R.Mark(member, GetRaidTargetIndex(token)) end
     elseif e == "GROUP_ROSTER_UPDATE" then
@@ -214,6 +273,60 @@ local function Own(on)
     HidePartyFrame()
 end
 
+-- The previews and the handle ---------------------------------------------------
+
+local function ShowHandle() handle:SetShown(preview ~= nil or held) end
+
+-- The preview's samples: one group of five, or eight.
+local function Samples()
+    local groups = preview == "raid" and 8 or 1
+    for g = 1, 8 do
+        for m = 1, 5 do
+            local b = g <= groups and Get(g, m) or buttons[g] and buttons[g][m]
+            if b then
+                Clear(b)
+                if g <= groups then b:Show(); R.Sample(b, g, m) end
+            end
+        end
+    end
+    fitted = nil
+    Fit(groups, 5)
+    grid:Show()
+end
+
+-- "party" or "raid": sample members to size and place the grid by, with the
+-- handle to drag it; the same kind again, or the Settings window closing, ends it.
+function R.Preview(kind)
+    if preview == kind then kind = nil end
+    preview = kind
+    table.wipe(units)
+    table.wipe(byUnit)
+    table.wipe(byGUID)
+    ShowHandle()
+    if not preview then
+        grid:StopMovingOrSizing()
+        Each(Clear)
+        fitted = nil
+        return Roster()
+    end
+    Listen(0)
+    Samples()
+end
+function R.Previewing() return preview end
+if SettingsPanel then SettingsPanel:HookScript("OnHide", function() if preview then R.Preview(preview) end end) end
+
+handle:SetScript("OnMouseDown", function() grid:StartMoving() end)
+handle:SetScript("OnMouseUp", function() grid:StopMovingOrSizing() end)
+handle:SetScript("OnEvent", function()
+    -- The left and right reads: the merged IsShiftKeyDown lags this event.
+    held = (IsLeftShiftKeyDown() or IsRightShiftKeyDown())
+        and (IsLeftControlKeyDown() or IsRightControlKeyDown()) and true or false
+    if not held and not preview then grid:StopMovingOrSizing() end -- the keys let go while dragging
+    ShowHandle()
+end)
+grid:SetScript("OnShow", function() handle:RegisterEvent("MODIFIER_STATE_CHANGED") end)
+grid:SetScript("OnHide", function() handle:UnregisterEvent("MODIFIER_STATE_CHANGED"); held = nil; handle:Hide() end)
+
 -- The page ---------------------------------------------------------------------
 
 function R.apply.enabled()
@@ -224,61 +337,25 @@ function R.apply.enabled()
         end
         return Roster()
     end
-    test, listened, fitted = nil, nil, nil
+    preview, listened, fitted = nil, nil, nil
     grid:UnregisterAllEvents()
     Each(Clear)
     table.wipe(units)
     table.wipe(byUnit)
+    table.wipe(byGUID)
+    table.wipe(aims)
+    table.wipe(hits)
     grid:Hide()
 end
 
--- The test grid: 40 sample members to set the sizes by. `again` redraws it.
-function R.Test(again)
-    if not again then test = not test end
-    table.wipe(units)
-    table.wipe(byUnit)
-    for g = 1, 8 do
-        for m = 1, 5 do
-            local b = Get(g, m)
-            Clear(b)
-            if test then b:Show(); R.Sample(b, g, m) end
-        end
-    end
-    if not test then return Roster() end
-    Listen(0)
-    Fit(8, 5)
-    grid:Show()
-end
-
--- Every other row: each button laid out and drawn again.
+-- Every other row: each button laid out and drawn again, every member read anew.
 local function Redraw()
     listened, fitted = nil, nil
     Each(function(b, g, m) R.Size(b); Spot(b, g, m) end)
-    if test then return R.Test(true) end
+    if preview then return Samples() end
+    Each(Clear)
     Roster()
-    local hostile = Hostile()
-    for _, b in pairs(byUnit) do R.Auras(b); R.Aggro(b, hostile) end
 end
 for key in pairs(R.DEFAULTS) do R.apply[key] = R.apply[key] or Redraw end
-
--- Ctrl+Shift shows a handle over the grid; dragging it moves the grid.
-local handle = CreateFrame("Frame", nil, grid)
-handle:SetAllPoints(grid)
-handle:SetFrameStrata("DIALOG")
-handle:SetBackdrop({ bgFile = "Interface\\Buttons\\WHITE8X8" })
-handle:SetBackdropColor(0.2, 0.6, 1, 0.45)
-handle:EnableMouse(true)
-handle:Hide()
-handle:SetScript("OnMouseDown", function() grid:StartMoving() end)
-handle:SetScript("OnMouseUp", function() grid:StopMovingOrSizing() end)
-handle:SetScript("OnEvent", function()
-    -- The left and right reads: the merged IsShiftKeyDown lags this event.
-    local held = (IsLeftShiftKeyDown() or IsRightShiftKeyDown())
-        and (IsLeftControlKeyDown() or IsRightControlKeyDown()) and true or false
-    if not held then grid:StopMovingOrSizing() end -- the keys let go while dragging
-    handle:SetShown(held)
-end)
-grid:SetScript("OnShow", function() handle:RegisterEvent("MODIFIER_STATE_CHANGED") end)
-grid:SetScript("OnHide", function() handle:UnregisterEvent("MODIFIER_STATE_CHANGED"); handle:Hide() end)
 
 R.apply.enabled()

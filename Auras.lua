@@ -1,11 +1,14 @@
--- Buff and debuff icons inside each member, and the heal-over-time corner.
--- Read with ClassicAPI's C_UnitAuras (the UnitAuras section); kept current by
--- UNIT_AURA_DELTA.
+-- Icons inside each member: the buffs you cast (top left; your heals over time
+-- and shields first), debuffs (bottom right; the ones you can remove first),
+-- a corner for a heal over time someone else cast, and the dispel border's
+-- colour. Read with ClassicAPI's C_UnitAuras (the UnitAuras section); kept
+-- current by UNIT_AURA_DELTA.
 local _, R = ...
 if not R.apply then return end
 
 local db = RaidFramesDB
 local GAP, DARK = 2, { r = 0.15, g = 0.15, b = 0.15 } -- the gap between icons; a buff's border
+local INSET = R.EDGE + 1 -- from the bar's edge: the icons keep clear of the dispel border
 
 -- A heal over time or an absorb shield, by the spell's own effects: aura code 8
 -- (periodic heal) or 69 (absorb) (### C_Spell.GetSpellEffectInfo). Asked once
@@ -22,34 +25,64 @@ local function Heal(id)
     end
     return heals[id]
 end
+
+-- The debuffs you can remove, as Grid2 and VuhDo put them first: the spells of
+-- those that pass the RAID filter ("only debuffs that you can dispel", ###
+-- Filter parsing). Returns the first one's dispel type, for the border.
 local slots, yours = {}, {}
--- Debuffs you can dispel first, as Grid2 and VuhDo do: the spells of those
--- that pass the RAID filter ("only debuffs that you can dispel", ### Filter parsing).
-local function Yours(id) return yours[id] == true end
 local function LearnYours(unit)
     table.wipe(yours)
+    local kind
     local _, count = C_UnitAuras.GetAuraSlots(unit, "HARMFUL|RAID", nil, nil, slots)
     for i = 1, count do
-        local id = select(10, C_UnitAuras.UnitAuraBySlot(unit, slots[i]))
-        if id then yours[id] = true end
+        local _, _, _, dispel, _, _, _, _, _, id = C_UnitAuras.UnitAuraBySlot(unit, slots[i])
+        if id then yours[id] = true; kind = kind or dispel end
     end
+    return kind
 end
 
--- A member's auras of one kind into `list` (records reused): those `first`
--- picks ahead, then the rest, each in the game's order, which puts your own
--- first (### Aura order). One GetAuraSlots call (### C_UnitAuras.GetAuraSlots).
-local function Read(b, filter, list, first)
-    local n, unit = 0, b.unit
-    local _, count = C_UnitAuras.GetAuraSlots(unit, filter, nil, nil, slots)
+local function Keep(list, n, icon, stacks, dispel, duration, expires, source, id)
+    local a = list[n] or {}
+    list[n] = a
+    a.icon, a.stacks, a.dispel, a.duration, a.expires, a.source, a.id =
+        icon, stacks, dispel, duration, expires, source, id
+end
+
+-- Your buffs on the member into b.buffs (records reused), heals over time and
+-- shields first, then the game's order; and the first heal over time someone
+-- else cast, for the corner. One GetAuraSlots call (### C_UnitAuras.GetAuraSlots).
+local function ReadBuffs(b)
+    local list, n, hot, unit = b.buffs, 0, nil, b.unit
+    local _, count = C_UnitAuras.GetAuraSlots(unit, "HELPFUL", nil, nil, slots)
+    for pass = 1, db.buffs and 2 or 1 do
+        for i = 1, count do
+            local _, icon, stacks, dispel, duration, expires, source, _, _, id = C_UnitAuras.UnitAuraBySlot(unit, slots[i])
+            if not icon then
+            elseif source == "player" then
+                if db.buffs and Heal(id) == (pass == 1) then
+                    n = n + 1
+                    Keep(list, n, icon, stacks, dispel, duration, expires, source, id)
+                end
+            elseif pass == 1 and not hot and db.hots and Heal(id) then
+                hot = icon
+            end
+        end
+    end
+    list.n = n
+    b.hotIcon = hot
+end
+
+-- The member's debuffs into b.debuffs: yours to remove first (LearnYours just
+-- ran for this member), then the game's order.
+local function ReadDebuffs(b)
+    local list, n, unit = b.debuffs, 0, b.unit
+    local _, count = C_UnitAuras.GetAuraSlots(unit, "HARMFUL", nil, nil, slots)
     for pass = 1, 2 do
         for i = 1, count do
             local _, icon, stacks, dispel, duration, expires, source, _, _, id = C_UnitAuras.UnitAuraBySlot(unit, slots[i])
-            if icon and first(id, dispel) == (pass == 1) then
+            if icon and (yours[id] == true) == (pass == 1) then
                 n = n + 1
-                local a = list[n] or {}
-                list[n] = a
-                a.icon, a.stacks, a.dispel, a.duration, a.expires, a.source, a.id =
-                    icon, stacks, dispel, duration, expires, source, id
+                Keep(list, n, icon, stacks, dispel, duration, expires, source, id)
             end
         end
     end
@@ -81,21 +114,21 @@ end
 function R.NewIcons(b)
     b.icons, b.buffs, b.debuffs = {}, { n = 0 }, { n = 0 }
     b.hot = b.health:CreateTexture(nil, "OVERLAY")
-    b.hot:SetWidth(5); b.hot:SetHeight(5)
-    b.hot:SetPoint("TOPLEFT", b.health, "TOPLEFT", 0, 0)
-    b.hot:SetTexCoord(0.2, 0.8, 0.2, 0.8)
+    b.hot:SetWidth(7); b.hot:SetHeight(7)
+    b.hot:SetPoint("BOTTOMLEFT", b.health, "BOTTOMLEFT", INSET, INSET)
+    b.hot:SetTexCoord(0.1, 0.9, 0.1, 0.9)
     b.hot:Hide()
     b.more = b.health:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
 end
 
--- Icon `i` showing record `a` at `size`, `x` from the bar's bottom `side`.
-local function Show(b, i, a, size, side, x, debuff)
+-- Icon `i` showing record `a` at `size`, at `x`, `y` from the bar's `point`.
+local function Show(b, i, a, size, point, x, y, debuff)
     local icon = b.icons[i] or NewIcon(b)
-    if icon.size ~= size or icon.x ~= x then
-        icon.size, icon.x = size, x
+    if icon.size ~= size or icon.x ~= x or icon.point ~= point then
+        icon.size, icon.x, icon.point = size, x, point
         icon:SetWidth(size); icon:SetHeight(size)
         icon:ClearAllPoints()
-        icon:SetPoint(side, b.health, side, x, 2)
+        icon:SetPoint(point, b.health, point, x, y)
         icon.cd:GetCountdownFontString():SetFont(STANDARD_TEXT_FONT, math.max(6, math.min(9, size - 3)), "OUTLINE")
     end
     if icon.path ~= a.icon then icon.path = a.icon; icon.tex:SetTexture(a.icon) end
@@ -112,40 +145,40 @@ local function Show(b, i, a, size, side, x, debuff)
     icon:Show()
 end
 
--- Debuffs first, from the right, leaving room for one buff; buffs from the left
--- in the room left; "+N" counts what did not fit (of the page's counts).
+-- Your buffs along the top from the left, debuffs along the bottom from the
+-- right, each row up to the page's number and the room there is; "+N" counts
+-- the debuffs that do not show.
 function R.Place(b)
     local buffs, debuffs = b.buffs, b.debuffs
-    local hot = db.hots and buffs.n > 0 and Heal(buffs[1].id) and buffs[1].icon
-    if hot then b.hot:SetTexture(hot) end
+    local hot = b.hotIcon
+    if hot and b.hotPath ~= hot then b.hotPath = hot; b.hot:SetTexture(hot) end
     b.hot:SetShown(hot and true or false)
-    local nb = db.buffs and math.min(buffs.n, db.buffCount) or 0
-    local nd = math.min(debuffs.n, db.debuffCount)
-    local top = math.max(4, b.health:GetHeight() - 14)
-    local bs, ds = math.min(db.buffSize, top), math.min(db.debuffSize, top)
-    local room = db.width - 6
-    if nb * (bs + GAP) + nd * (ds + GAP) - GAP > room then room = room - 12 end
-    local sd = math.min(nd, math.floor((room - (nb > 0 and bs + GAP or 0) + GAP) / (ds + GAP))) -- room for one buff
-    local sb = math.min(nb, math.max(0, math.floor((room - sd * (ds + GAP) + GAP) / (bs + GAP))))
-    for i = 1, sb do Show(b, i, buffs[i], bs, "BOTTOMLEFT", 2 + (i - 1) * (bs + GAP)) end
-    for i = 1, sd do Show(b, sb + i, debuffs[i], ds, "BOTTOMRIGHT", -2 - (i - 1) * (ds + GAP), true) end
+    local cap = math.max(4, b.health:GetHeight() - 4)
+    local bs, ds = math.min(db.buffIcon, cap), math.min(db.debuffSize, cap)
+    local room = db.width - 2 * INSET
+    local sb = math.min(buffs.n, db.buffMax, math.floor((room + GAP) / (bs + GAP)))
+    local sd = math.min(debuffs.n, db.debuffMax, math.floor((room - (hot and 8 or 0) + GAP) / (ds + GAP)))
+    for i = 1, sb do Show(b, i, buffs[i], bs, "TOPLEFT", INSET + (i - 1) * (bs + GAP), -INSET) end
+    for i = 1, sd do Show(b, sb + i, debuffs[i], ds, "BOTTOMRIGHT", -INSET - (i - 1) * (ds + GAP), INSET, true) end
     for i = sb + sd + 1, #b.icons do
         local icon = b.icons[i]
         if icon:IsShown() then icon:Hide(); icon.expires = nil; icon.cd:Clear() end
     end
-    local more, at = nb + nd - sb - sd, 2 + sb * (bs + GAP)
+    local more, at = debuffs.n - sd, -INSET - sd * (ds + GAP)
     if b.moreAt ~= at then
         b.moreAt = at
         b.more:ClearAllPoints()
-        b.more:SetPoint("BOTTOMLEFT", b.health, "BOTTOMLEFT", at, 2)
+        b.more:SetPoint("BOTTOMRIGHT", b.health, "BOTTOMRIGHT", at, INSET)
     end
     if b.moreN ~= more then b.moreN = more; b.more:SetText(more > 0 and "+" .. more or "") end
 end
 
 -- Read the member's auras again and lay them out.
 function R.Auras(b)
-    if db.buffs or db.hots then Read(b, "HELPFUL", b.buffs, Heal) else b.buffs.n = 0 end
-    if db.debuffs then LearnYours(b.unit); Read(b, "HARMFUL", b.debuffs, Yours) else b.debuffs.n = 0 end
+    if db.buffs or db.hots then ReadBuffs(b) else b.buffs.n, b.hotIcon = 0, nil end
+    local kind = (db.debuffs or db.dispel) and LearnYours(b.unit) or nil
+    if db.debuffs then ReadDebuffs(b) else b.debuffs.n = 0 end
+    R.Dispel(b, kind)
     R.Place(b)
 end
 
@@ -175,22 +208,23 @@ function R.AuraDelta(b, info)
     R.Place(b)
 end
 
--- The test grid: a full row of sample buffs, a Magic debuff on the second
--- member and two on the third.
-local SAMPLES = { "Interface\\Icons\\Spell_Holy_Renew", "Interface\\Icons\\Spell_Nature_Rejuvenation",
-    "Interface\\Icons\\Spell_Holy_PowerWordShield", "Interface\\Icons\\Spell_Holy_WordFortitude" }
-local function Fill(list, n, dispel)
+-- The preview: your two heals on the first two members, a Magic debuff you can
+-- remove on the second, two debuffs on the third, someone's heal on the third.
+local SAMPLES = { "Interface\\Icons\\Spell_Holy_Renew", "Interface\\Icons\\Spell_Holy_PowerWordShield",
+    "Interface\\Icons\\Spell_Nature_Rejuvenation" }
+local function Sample(list, n, dispel)
     for i = 1, n do
         list[i] = list[i] or {}
         local a = list[i]
-        a.icon, a.stacks, a.dispel, a.duration, a.expires, a.source, a.id = SAMPLES[(i - 1) % 4 + 1], i == 2 and 3 or 1,
+        a.icon, a.stacks, a.dispel, a.duration, a.expires, a.source, a.id = SAMPLES[(i - 1) % 2 + 1], 1,
             dispel, 0, 0, nil, 0
     end
     list.n = n
 end
 function R.SampleAuras(b, m)
-    Fill(b.buffs, db.buffs and db.buffCount or 0)
-    Fill(b.debuffs, db.debuffs and (m == 2 and 1 or m == 3 and 2) or 0, "Magic")
+    Sample(b.buffs, db.buffs and m <= 2 and 2 or 0)
+    Sample(b.debuffs, db.debuffs and (m == 2 and 1 or m == 3 and 2) or 0, "Magic")
+    b.hotIcon = db.hots and m == 3 and SAMPLES[3] or nil
+    R.Dispel(b, m == 2 and "Magic" or nil)
     R.Place(b)
-    b.hot:Hide()
 end

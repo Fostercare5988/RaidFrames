@@ -1,5 +1,6 @@
--- One member: health over power, name, missing health, range, raid mark,
--- leader crown and the aggro corner. Each part is written only when it changes.
+-- One member: health over a thin power bar, the name with its health under it,
+-- range, raid mark, leader crown, the aggro strip and the dispel border. Each
+-- part is written only when it changes.
 local _, R = ...
 if not R.apply then return end -- no ClassicAPI: Core.lua said so
 
@@ -9,7 +10,8 @@ local BAR, WHITE = "Interface\\AddOns\\RaidFrames\\img\\bar.tga", "Interface\\Bu
 local BACKDROP = { bgFile = WHITE, edgeFile = WHITE, edgeSize = 1, insets = { left = 0, right = 0, top = 0, bottom = 0 } }
 local GREEN = { r = 0.2, g = 0.9, b = 0.2 }
 local CROWNS = { "Interface\\GroupFrame\\UI-Group-AssistantIcon", "Interface\\GroupFrame\\UI-Group-LeaderIcon" }
--- Health states other than a number of missing points.
+R.EDGE = 2 -- the dispel border's width; the icons keep inside it
+-- Health states other than a number.
 local OFF, GHOST, DEAD = -1, -2, -3
 local STATES = { [OFF] = "|cff888888Off|r", [GHOST] = "|cffaaaaaaGhost|r", [DEAD] = "|cffff2020Dead|r" }
 
@@ -39,10 +41,9 @@ local function Fill(bar, value, max)
     bar:SetValue(value)
 end
 
-local function Font(parent, point, x)
-    local fs = parent:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
-    fs:SetPoint(point, parent, point, x, -2)
-    fs:SetJustifyH(x > 0 and "LEFT" or "RIGHT")
+local function Font(parent)
+    local fs = parent:CreateFontString(nil, "OVERLAY")
+    fs:SetTextColor(1, 1, 1)
     fs:SetShadowOffset(0.8, -0.8)
     return fs
 end
@@ -77,28 +78,46 @@ function R.NewButton(parent, name)
     b:SetScript("OnEnter", Enter)
     b:SetScript("OnLeave", Leave)
     b.health, b.power = Bar(b, "TOPLEFT", "TOPRIGHT", -1), Bar(b, "BOTTOMLEFT", "BOTTOMRIGHT", 1)
-    local hb = b.health
-    b.nameText, b.hp = Font(hb, "TOPLEFT", 3), Font(hb, "TOPRIGHT", -3)
-    b.mark = Square(hb, 12, "TOP", 0, 5)
+    -- The texts, marks and the aggro strip sit above the icons, so a debuff never hides a name.
+    local top = CreateFrame("Frame", nil, b)
+    top:SetAllPoints(b)
+    top:SetFrameLevel(b:GetFrameLevel() + 5)
+    b.nameText, b.hp = Font(top), Font(top)
+    b.nameText:SetPoint("BOTTOM", b.health, "CENTER", 0, 0)
+    b.hp:SetPoint("TOP", b.health, "CENTER", 0, -1)
+    b.mark = Square(top, 12, "TOPRIGHT", 3, 5)
     b.mark:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons")
-    b.crown = Square(hb, 8, "TOPRIGHT", 3, 4)
-    b.aggro = Square(b.power, 4, "BOTTOMLEFT", 0, 0)
+    b.crown = Square(top, 8, "TOPLEFT", -3, 4)
+    b.aggro = top:CreateTexture(nil, "OVERLAY")
     b.aggro:SetTexture(1, 0, 0, 1)
+    b.aggro:SetPoint("TOPLEFT", b.health, "TOPLEFT", 0, 0)
+    b.aggro:SetPoint("BOTTOMLEFT", b.health, "BOTTOMLEFT", 0, 0)
+    b.aggro:SetWidth(2)
+    b.aggro:Hide()
+    b.border = CreateFrame("Frame", nil, b)
+    b.border:SetAllPoints(b)
+    b.border:SetFrameLevel(b:GetFrameLevel() + 6)
+    b.border:SetBackdrop({ edgeFile = WHITE, edgeSize = R.EDGE })
+    b.border:Hide()
     R.NewIcons(b)
     R.Size(b)
     b:Hide()
     return b
 end
 
--- The page's width and height; the icons follow at their next layout.
+-- The page's sizes; the power bar takes room only while it shows. The icons
+-- follow at their next layout.
 function R.Size(b)
-    local w, h = db.width, db.height
-    local ph = math.max(3, math.floor(h * 0.12))
+    local w, h, s = db.width, db.height, db.textSize
+    local ph = b.powerShown and math.max(2, math.floor(h / 10)) or 0
     b:SetWidth(w); b:SetHeight(h)
-    b.health:SetHeight(h - ph - 3)
-    b.power:SetHeight(ph)
-    b.nameText:SetWidth(math.floor((w - 8) * 0.6))
-    b.hp:SetWidth(math.floor((w - 8) * 0.4))
+    b.health:SetHeight(h - 2 - (ph > 0 and ph + 1 or 0))
+    b.power:SetHeight(math.max(1, ph))
+    b.power:SetShown(ph > 0)
+    b.nameText:SetFont(STANDARD_TEXT_FONT, s)
+    b.hp:SetFont(STANDARD_TEXT_FONT, math.max(6, s - 1))
+    b.nameText:SetWidth(w - 8)
+    b.hp:SetWidth(w - 8)
 end
 
 -- Class colour and name. The raid roster knows both for every member;
@@ -113,25 +132,50 @@ function R.Identity(b)
     Text(b.nameText, name or "")
 end
 
--- `state`: missing points, or OFF, GHOST, DEAD. The text is built only when it changes.
-local function HealthText(b, state)
-    if b.missing == state then return end
-    b.missing = state
-    Text(b.hp, STATES[state] or state > 0 and "-" .. AbbreviateNumbers(state) or "")
+-- What the text under the name shows while the member lives: missing points,
+-- the percent left, or nothing (the page's Health text); 0 at full health.
+local function Shown(hp, max)
+    local mode = db.healthText
+    if mode == "MISSING" then return max - hp end
+    if mode == "PERCENT" and max > 0 and hp < max then return math.max(1, math.floor(hp / max * 100)) end
+    return 0
+end
+
+-- `key`: OFF, GHOST, DEAD or Shown's number. The text is built only when it changes.
+local function HealthText(b, key)
+    if b.missing == key then return end
+    b.missing = key
+    local text = STATES[key]
+    if not text then
+        if key <= 0 then text = ""
+        elseif db.healthText == "PERCENT" then text = key .. "%"
+        else text = "-" .. AbbreviateNumbers(key) end
+    end
+    Text(b.hp, text)
 end
 
 function R.Health(b)
     local unit = b.unit
-    Fill(b.health, UnitHealth(unit), UnitHealthMax(unit))
+    local hp, max = UnitHealth(unit), UnitHealthMax(unit)
+    Fill(b.health, hp, max)
     HealthText(b, not UnitIsConnected(unit) and OFF or UnitIsGhost(unit) and GHOST
-        or UnitIsDead(unit) and DEAD or UnitHealthMissing(unit))
+        or UnitIsDead(unit) and DEAD or Shown(hp, max))
+end
+
+-- Who has a power bar: mana users, everyone or no one (the page's Power bar).
+local function WantsPower(kind)
+    return db.powerBar == "ALL" or db.powerBar == "MANA" and kind == 0
 end
 
 -- `token`: the event's powerType; the bar shows the unit's own power, so another
 -- one (the player's combo points, ### UNIT_POWER_UPDATE) changes nothing here.
+-- A druid's form changes the kind (UNIT_DISPLAYPOWER), and with it the bar.
 function R.Power(b, token)
     local kind, shown = UnitPowerType(b.unit)
     if token and token ~= shown then return end
+    local want = WantsPower(kind)
+    if b.powerShown ~= want then b.powerShown = want; R.Size(b) end
+    if not want then return end
     local max = UnitManaMax(b.unit)
     Fill(b.power, UnitMana(b.unit), max > 0 and max or 1)
     Paint(b.power, ManaBarColor[kind] or ManaBarColor[0])
@@ -156,43 +200,57 @@ function R.Crown(b, rank)
     b.crown:SetShown(CROWNS[rank] and true or false)
 end
 
--- `hostile`: your target is an enemy with a target; the corner shows on that target.
-function R.Aggro(b, hostile)
-    local on = hostile and UnitIsUnit(b.unit, "targettarget") and true or false
+-- The red strip: an enemy in view is attacking the member (Grid.lua counts them).
+function R.Aggro(b, on)
+    on = on and true or false
     if b.aggroOn ~= on then b.aggroOn = on; b.aggro:SetShown(on) end
 end
 
--- Everything, when a member takes the button.
-function R.Refresh(b, hostile)
-    b.missing, b.alpha, b.aggroOn = nil, nil, nil
+-- `kind`: the dispel type of a debuff you can remove, or nil. The border takes its colour.
+function R.Dispel(b, kind)
+    local c = db.dispel and kind and DebuffTypeColor[kind] or nil
+    if b.dispelC == c then return end
+    b.dispelC = c
+    if c then b.border:SetBackdropBorderColor(c.r, c.g, c.b, 1) end
+    b.border:SetShown(c and true or false)
+end
+
+-- Everything, when a member takes the button. The power bar first: it sets the heights.
+function R.Refresh(b, aggro)
+    b.missing, b.alpha, b.aggroOn, b.powerShown = nil, nil, nil, nil
     b.me = UnitIsUnit(b.unit, "player") and true or false
     R.Identity(b)
-    R.Health(b)
     R.Power(b)
+    R.Health(b)
     R.Range(b, UnitInRange(b.unit))
     R.Mark(b, GetRaidTargetIndex(b.unit))
     R.Crown(b, b.rank)
-    R.Aggro(b, hostile)
+    R.Aggro(b, aggro)
     R.Auras(b)
 end
 
--- The test grid's member `m` of group `g`: the fourth is dead, the last of the
--- last group offline, the fifth of each out of range.
+-- The preview's member `m` of group `g`: the fourth is dead, the last of the
+-- last group offline, the fifth of each out of range, the third attacked.
 local CLASSES = { "WARRIOR", "PRIEST", "MAGE", "ROGUE", "DRUID", "HUNTER", "WARLOCK", "SHAMAN" }
+local POWER = { WARRIOR = 1, ROGUE = 3 } -- the rest use mana
 local SAMPLE = { 0, 1500, 600, DEAD, 0 }
 function R.Sample(b, g, m)
     local class = CLASSES[(g + m) % 8 + 1]
     Paint(b.health, C_ClassColor.GetClassColor(class))
     Text(b.nameText, string.sub(class, 1, 1) .. string.lower(string.sub(class, 2)) .. m)
-    local state = g == 8 and m == 5 and OFF or SAMPLE[m]
-    Fill(b.health, state < 0 and 0 or 4000 - state, 4000)
-    HealthText(b, state)
+    local kind = POWER[class] or 0
+    local want = WantsPower(kind)
+    if b.powerShown ~= want then b.powerShown = want; R.Size(b) end
     Fill(b.power, 2100, 3000)
-    Paint(b.power, ManaBarColor[0])
+    Paint(b.power, ManaBarColor[kind] or ManaBarColor[0])
+    local state = g == 8 and m == 5 and OFF or SAMPLE[m]
+    local hp = state < 0 and 0 or 4000 - state
+    Fill(b.health, hp, 4000)
+    b.missing = nil -- the Health text choice may have changed
+    HealthText(b, state < 0 and state or Shown(hp, 4000))
     Alpha(b, m == 5 and 0.45 or 1)
     R.Mark(b, m == 1 and g or nil)
     R.Crown(b, g == 1 and m == 1 and 2 or 0)
-    b.aggroOn = false
-    b.aggro:Hide()
+    R.Aggro(b, db.aggro and m == 3)
     R.SampleAuras(b, m)
 end
