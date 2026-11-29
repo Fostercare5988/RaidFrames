@@ -12,7 +12,8 @@ local db = RaidFramesDB
 R.DEFAULTS = { enabled = true, aggro = true, hots = true, dispel = true, buffs = true, debuffs = true,
     healthText = "MISSING", powerBar = "MANA", textSize = 10,
     width = 58, height = 35, scale = 1.05, gapX = 2, gapY = 3,
-    buffMax = 3, buffIcon = 9, debuffMax = 3, debuffSize = 12 }
+    buffMax = 3, buffIcon = 9, debuffMax = 3, debuffSize = 12,
+    minimap = true, minimapAngle = 23 } -- 1.2.0: the minimap button and the angle it was dragged to
 -- One sweep clears every saved key nothing owns (KNOWN_PATTERNS KP-64); so 1.0's
 -- buffCount, debuffCount and buffSize go, and the clean grid's numbers apply.
 for key in pairs(db) do

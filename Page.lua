@@ -30,6 +30,11 @@ local MAIN = {
     { "hots", "Others' heals over time", "A small icon at the bottom left: a heal over time or a shield "
         .. "someone else put on the member." },
 }
+local MINIMAP = {
+    "Minimap",
+    { "minimap", "Minimap button", "A button on the minimap: click it for the grid, the previews and a ready check; "
+        .. "right-click it for this page." },
+}
 local LAYOUT = {
     "Size",
     { "width", "Width", "How wide each member is.", 40, 120, 1 },
@@ -116,6 +121,7 @@ SettingsRegistrar:AddRegistrant(function()
         init:SetParentInitializer(enabled, function() return db.enabled end)
         layout:AddInitializer(init)
     end
+    Rows(category, layout, MINIMAP)
     Settings.RegisterAddOnCategory(category)
 
     -- The sizes. No switch of the main page greys these: a row greys only with a switch on its own page.
@@ -124,7 +130,9 @@ SettingsRegistrar:AddRegistrant(function()
     Rows(sub, rows, LAYOUT)
 end)
 
-SLASH_RAIDFRAMES1, SLASH_RAIDFRAMES2 = "/fraid", "/raidframes"
-SlashCmdList.RAIDFRAMES = function()
+function R.OpenPage()
     if category then Settings.OpenToCategory(category:GetID()) end
 end
+
+SLASH_RAIDFRAMES1, SLASH_RAIDFRAMES2 = "/fraid", "/raidframes"
+SlashCmdList.RAIDFRAMES = R.OpenPage

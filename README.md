@@ -23,6 +23,8 @@ party frames and the game's own group frames.
 Everything is on its page in AddOn Options, with the sizes on its Layout page;
 `/fraid` or `/raidframes` opens it. Ctrl+Shift moves the grid.
 
+The cross on the minimap: **click** to turn the grid on or off, show the party or raid preview, or start a ready check when you lead or assist a raid; **right-click** for the settings; **drag** to move it. The settings can hide it.
+
 ## Requirements
 
 WoW 1.12.1 (build 5875) with **[ClassicAPI](https://github.com/brues-code/ClassicAPI)** loaded.

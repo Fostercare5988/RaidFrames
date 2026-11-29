@@ -2,11 +2,13 @@
 ## Title: |cffff9e38RaidFrames|r |cffffd6a8[Fostercare5988]|r
 ## Notes: One clean grid for party and raid: health, range, dispel border, aggro, your buffs and debuffs
 ## Author: Fostercare5988
-## Version: 1.1.0
+## Version: 1.2.0
+## IconTexture: Interface\AddOns\RaidFrames\media\RaidFrames-Icon
 ## SavedVariablesPerCharacter: RaidFramesDB
 ## LoadSavedVariablesFirst: 1
 Core.lua
 Button.lua
 Auras.lua
 Grid.lua
+Minimap.lua
 Page.lua
