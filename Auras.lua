@@ -10,9 +10,8 @@ local GAP, DARK = 2, { r = 0.15, g = 0.15, b = 0.15 } -- the gap between icons; 
 local INSET = R.EDGE + 1 -- from the bar's edge: the icons keep clear of the dispel border
 
 -- A heal over time or an absorb shield, by the spell's own effects: aura code 8
--- (periodic heal) or 69 (absorb) (### C_Spell.GetSpellEffectInfo). Asked once
--- per spell. UNVERIFIED: the two codes are the 1.12 client's aura list; the
--- docs give no names for the codes (NamPower's EVENTS.md uses the same list).
+-- (SPELL_AURA_PERIODIC_HEAL) or 69 (SPELL_AURA_SCHOOL_ABSORB) (### C_Spell.GetSpellEffectInfo;
+-- the codes: vmangos SpellAuraDefines.h, the core NamPower's EVENTS.md links). Asked once per spell.
 local heals = {}
 local function Heal(id)
     if heals[id] == nil then

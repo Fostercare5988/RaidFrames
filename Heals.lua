@@ -7,7 +7,7 @@
 -- healed last; until then the spell's own numbers say it.
 local _, R = ...
 
-local HEAL = 10 -- UNVERIFIED: SPELL_EFFECT_HEAL in the 1.12 effect list (### C_Spell.GetSpellEffectInfo names no codes)
+local HEAL = 10 -- SPELL_EFFECT_HEAL (vmangos SpellDefines.h, the effect list NamPower's EVENTS.md links)
 local SLACK = 2 -- seconds past its cast time before a cast with no end is dropped: no event tells another's pushback
 local EVENTS = { "SPELL_START_SELF", "SPELL_START_OTHER", "SPELL_GO_SELF", "SPELL_GO_OTHER",
     "SPELL_FAILED_SELF", "SPELL_FAILED_OTHER", "SPELL_HEAL_BY_SELF", "SPELL_HEAL_BY_OTHER" }
