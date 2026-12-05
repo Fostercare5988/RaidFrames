@@ -14,6 +14,8 @@ party frames and the game's own group frames.
   can remove it.
 - **Aggro strip:** red on a member an enemy in view attacks: your target's
   target and every enemy nameplate's.
+- **Your target** has a white outline; a dead member shows **Res** while
+  someone casts a resurrection on them.
 - **Your buffs** along the top (your heals over time and shields first), up to
   three **debuffs** along the bottom (the ones you can remove first, `+N` for
   the rest), and a corner for a heal over time someone else cast.
@@ -36,3 +38,5 @@ Download `RaidFrames.zip` from the
 extract it into `Interface/AddOns` and enable it in the game's AddOns list. The
 folder must contain `Interface/AddOns/RaidFrames/RaidFrames.toc`.
 It replaces the party and raid frames of Tweaks before 1.0.0.
+While the grid is on, the game's party frames and group frames are hidden and
+stop updating; they come back when it is turned off.

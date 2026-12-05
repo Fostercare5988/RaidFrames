@@ -4,7 +4,6 @@
 -- colour. Read with ClassicAPI's C_UnitAuras (the UnitAuras section); kept
 -- current by UNIT_AURA_DELTA.
 local _, R = ...
-if not R.apply then return end
 
 local db = RaidFramesDB
 local GAP, DARK = 2, { r = 0.15, g = 0.15, b = 0.15 } -- the gap between icons; a buff's border
@@ -41,11 +40,13 @@ local function LearnYours(unit)
     return kind
 end
 
-local function Keep(list, n, icon, stacks, dispel, duration, expires, source, id)
+-- `instance`: the aura's auraInstanceID (### C_UnitAuras.UnitAura, position 16),
+-- which tells two copies of one spell apart; nil for a member out of range.
+local function Keep(list, n, icon, stacks, dispel, duration, expires, id, instance)
     local a = list[n] or {}
     list[n] = a
-    a.icon, a.stacks, a.dispel, a.duration, a.expires, a.source, a.id =
-        icon, stacks, dispel, duration, expires, source, id
+    a.icon, a.stacks, a.dispel, a.duration, a.expires, a.id, a.instance =
+        icon, stacks, dispel, duration, expires, id, instance
 end
 
 -- Your buffs on the member into b.buffs (records reused), heals over time and
@@ -56,12 +57,13 @@ local function ReadBuffs(b)
     local _, count = C_UnitAuras.GetAuraSlots(unit, "HELPFUL", nil, nil, slots)
     for pass = 1, db.buffs and 2 or 1 do
         for i = 1, count do
-            local _, icon, stacks, dispel, duration, expires, source, _, _, id = C_UnitAuras.UnitAuraBySlot(unit, slots[i])
+            local _, icon, stacks, dispel, duration, expires, source, _, _, id, _, _, _, _, _, instance =
+                C_UnitAuras.UnitAuraBySlot(unit, slots[i])
             if not icon then
             elseif source == "player" then
                 if db.buffs and Heal(id) == (pass == 1) then
                     n = n + 1
-                    Keep(list, n, icon, stacks, dispel, duration, expires, source, id)
+                    Keep(list, n, icon, stacks, dispel, duration, expires, id, instance)
                 end
             elseif pass == 1 and not hot and db.hots and Heal(id) then
                 hot = icon
@@ -79,10 +81,11 @@ local function ReadDebuffs(b)
     local _, count = C_UnitAuras.GetAuraSlots(unit, "HARMFUL", nil, nil, slots)
     for pass = 1, 2 do
         for i = 1, count do
-            local _, icon, stacks, dispel, duration, expires, source, _, _, id = C_UnitAuras.UnitAuraBySlot(unit, slots[i])
+            local _, icon, stacks, dispel, duration, expires, _, _, _, id, _, _, _, _, _, instance =
+                C_UnitAuras.UnitAuraBySlot(unit, slots[i])
             if icon and (yours[id] == true) == (pass == 1) then
                 n = n + 1
-                Keep(list, n, icon, stacks, dispel, duration, expires, source, id)
+                Keep(list, n, icon, stacks, dispel, duration, expires, id, instance)
             end
         end
     end
@@ -99,8 +102,9 @@ local function NewIcon(b)
     icon.tex = icon:CreateTexture(nil, "ARTWORK")
     icon.tex:SetAllPoints(icon)
     icon.tex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
-    -- The client counts down (the Cooldown section).
-    icon.cd = CreateFrame("Cooldown", nil, icon, "CooldownFrameTemplate")
+    -- The client counts down (### CreateFrame("Cooldown"...): no template needed;
+    -- 1.12's is a Model's, Cooldown.xml).
+    icon.cd = CreateFrame("Cooldown", nil, icon)
     icon.cd:SetAllPoints(icon)
     icon.cd:SetReverse(true)
     icon.cd:SetDrawBling(false)
@@ -137,9 +141,10 @@ local function Show(b, i, a, size, point, x, y, debuff)
     local stacks = a.stacks and a.stacks > 1 and a.stacks or nil
     if icon.stacks ~= stacks then icon.stacks = stacks; icon.count:SetText(stacks or "") end
     -- Small icons keep the stack count and the sweep; the numbers would not fit.
-    icon.cd:SetHideCountdownNumbers(size < 8 or stacks ~= nil and size < 14)
-    if icon.expires ~= a.expires then
-        icon.expires = a.expires
+    local hide = size < 8 or stacks ~= nil and size < 14
+    if icon.hideNumbers ~= hide then icon.hideNumbers = hide; icon.cd:SetHideCountdownNumbers(hide) end
+    if icon.expires ~= a.expires or icon.duration ~= a.duration then
+        icon.expires, icon.duration = a.expires, a.duration
         if a.duration > 0 then icon.cd:SetCooldown(a.expires - a.duration, a.duration) else icon.cd:Clear() end
     end
     icon:Show()
@@ -152,7 +157,7 @@ function R.Place(b)
     local buffs, debuffs = b.buffs, b.debuffs
     local hot = b.hotIcon
     if hot and b.hotPath ~= hot then b.hotPath = hot; b.hot:SetTexture(hot) end
-    b.hot:SetShown(hot and true or false)
+    if b.hotOn ~= (hot ~= nil) then b.hotOn = hot ~= nil; b.hot:SetShown(b.hotOn) end
     local cap = math.max(4, b.health:GetHeight() - 4)
     local bs, ds = math.min(db.buffIcon, cap), math.min(db.debuffSize, cap)
     local room = db.width - 2 * INSET
@@ -182,15 +187,16 @@ function R.Auras(b)
     R.Place(b)
 end
 
--- A refresh or a new stack count rewrites its own record (it keeps its place
--- in the order); a new or lost aura reads the member again (### UNIT_AURA_DELTA event).
--- Both lists are searched: a debuff the game parks in a buff slot is in the
--- buffs, but its AuraData says harmful (### AuraData table shape, isHarmful).
+-- A refresh or a new stack count rewrites its own record, found by its
+-- auraInstanceID (it keeps its place in the order); a new or lost aura reads
+-- the member again (### UNIT_AURA_DELTA event). Both lists are searched: a
+-- debuff the game parks in a buff slot is in the buffs, but its AuraData says
+-- harmful (### AuraData table shape, isHarmful).
 local buf = {}
 local function Update(list, d)
     for j = 1, list.n do
         local a = list[j]
-        if a.id == d.spellId and a.source == d.sourceUnit then
+        if a.instance == d.auraInstanceID then
             a.stacks, a.duration, a.expires = d.applications, d.duration, d.expirationTime
             return true
         end
@@ -203,7 +209,12 @@ function R.AuraDelta(b, info)
     end
     for i = 1, #ids do
         local d = C_UnitAuras.GetAuraDataByAuraInstanceID(b.unit, ids[i], buf)
-        if d and not Update(b.buffs, d) then Update(b.debuffs, d) end
+        -- One the lists would show but do not hold by that ID (read while the
+        -- member was out of range, with none): the member is read again.
+        if d and not Update(b.buffs, d) and not Update(b.debuffs, d)
+            and (d.isHarmful and db.debuffs or d.sourceUnit == "player" and db.buffs) then
+            return R.Auras(b)
+        end
     end
     R.Place(b)
 end
@@ -216,8 +227,8 @@ local function Sample(list, n, dispel)
     for i = 1, n do
         list[i] = list[i] or {}
         local a = list[i]
-        a.icon, a.stacks, a.dispel, a.duration, a.expires, a.source, a.id = SAMPLES[(i - 1) % 2 + 1], 1,
-            dispel, 0, 0, nil, 0
+        a.icon, a.stacks, a.dispel, a.duration, a.expires, a.id, a.instance = SAMPLES[(i - 1) % 2 + 1], 1,
+            dispel, 0, 0, 0, nil
     end
     list.n = n
 end

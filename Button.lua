@@ -1,8 +1,7 @@
 -- One member: health over a thin power bar, the name with its health under it,
--- range, raid mark, leader crown, the aggro strip and the dispel border. Each
--- part is written only when it changes.
+-- range, raid mark, leader crown, the aggro strip, your target's outline and the
+-- dispel border. Each part is written only when it changes.
 local _, R = ...
-if not R.apply then return end -- no ClassicAPI: Core.lua said so
 
 local db = RaidFramesDB
 local Text = R.Text
@@ -12,8 +11,9 @@ local GREEN = { r = 0.2, g = 0.9, b = 0.2 }
 local CROWNS = { "Interface\\GroupFrame\\UI-Group-AssistantIcon", "Interface\\GroupFrame\\UI-Group-LeaderIcon" }
 R.EDGE = 2 -- the dispel border's width; the icons keep inside it
 -- Health states other than a number.
-local OFF, GHOST, DEAD = -1, -2, -3
-local STATES = { [OFF] = "|cff888888Off|r", [GHOST] = "|cffaaaaaaGhost|r", [DEAD] = "|cffff2020Dead|r" }
+local OFF, GHOST, DEAD, RES = -1, -2, -3, -4
+local STATES = { [OFF] = "|cff888888Off|r", [GHOST] = "|cffaaaaaaGhost|r", [DEAD] = "|cffff2020Dead|r",
+    [RES] = "|cff40ff40Res|r" }
 
 local function Bar(parent, a, b, y)
     local bar = CreateFrame("StatusBar", nil, parent)
@@ -154,12 +154,20 @@ local function HealthText(b, key)
     Text(b.hp, text)
 end
 
+-- Off, or dead or a ghost with a resurrection on its way (Res; ###
+-- UnitHasIncomingResurrection: true from the cast's start to its end), or nil.
+local function State(unit)
+    if not UnitIsConnected(unit) then return OFF end
+    local ghost, dead = UnitIsGhost(unit), UnitIsDead(unit)
+    if (ghost or dead) and UnitHasIncomingResurrection(unit) then return RES end
+    return ghost and GHOST or dead and DEAD or nil
+end
+
 function R.Health(b)
     local unit = b.unit
     local hp, max = UnitHealth(unit), UnitHealthMax(unit)
     Fill(b.health, hp, max)
-    HealthText(b, not UnitIsConnected(unit) and OFF or UnitIsGhost(unit) and GHOST
-        or UnitIsDead(unit) and DEAD or Shown(hp, max))
+    HealthText(b, State(unit) or Shown(hp, max))
 end
 
 -- Who has a power bar: mana users, everyone or no one (the page's Power bar).
@@ -204,6 +212,16 @@ end
 function R.Aggro(b, on)
     on = on and true or false
     if b.aggroOn ~= on then b.aggroOn = on; b.aggro:SetShown(on) end
+end
+
+-- Your target: the member's 1 px edge white, not black (Grid.lua finds it by
+-- GUID). The dispel border lies over it while it shows.
+function R.Target(b, on)
+    on = on and true or false
+    if b.targetOn == on then return end
+    b.targetOn = on
+    local c = on and 1 or 0
+    b:SetBackdropBorderColor(c, c, c, 1)
 end
 
 -- `kind`: the dispel type of a debuff you can remove, or nil. The border takes its colour.

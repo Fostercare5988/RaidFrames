@@ -2,15 +2,14 @@
 -- it, and the game's own party frames and group grid kept out of the way while
 -- it is on.
 local _, R = ...
-if not R.apply then return end
 
 local db = RaidFramesDB
 local RAID, PARTY = {}, { "party1", "party2", "party3", "party4" }
 for i = 1, 40 do RAID[i] = "raid" .. i end
 -- While a member shows: only its own unit events (### frame:RegisterUnitEvent).
 local UNIT_EVENTS = { "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_POWER_UPDATE", "UNIT_MAXPOWER", "UNIT_DISPLAYPOWER",
-    "UNIT_NAME_UPDATE", "UNIT_CONNECTION", "UNIT_IN_RANGE_UPDATE", "UNIT_AURA_DELTA" }
-local GROUP_EVENTS = { "PARTY_LEADER_CHANGED", "RAID_TARGET_UPDATE" }
+    "UNIT_NAME_UPDATE", "UNIT_CONNECTION", "UNIT_IN_RANGE_UPDATE", "UNIT_AURA_DELTA", "INCOMING_RESURRECT_CHANGED" }
+local GROUP_EVENTS = { "PARTY_LEADER_CHANGED", "RAID_TARGET_UPDATE", "PLAYER_TARGET_CHANGED" }
 -- Aggro: the enemies in view are your target and every nameplate; their targets
 -- are "<token>target" (### Unit tokens (nameplateN): the tokens chain), and
 -- UNIT_TARGET says when one changes (### UNIT_TARGET event).
@@ -19,7 +18,7 @@ for i = 1, 40 do
     ENEMIES[i + 1] = "nameplate" .. i
     TARGET_OF[ENEMIES[i + 1]] = ENEMIES[i + 1] .. "target"
 end
-local AGGRO_EVENTS = { "PLAYER_TARGET_CHANGED", "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED" }
+local AGGRO_EVENTS = { "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED" }
 
 local grid = CreateFrame("Frame", "RaidFramesMain", UIParent)
 grid:SetMovable(true)
@@ -39,7 +38,7 @@ handle:Hide()
 local buttons, count = {}, {} -- buttons[g][m]; members per group in this pass
 local units, byUnit, byGUID = {}, {}, {} -- the shown members' tokens; token -> button; GUID -> button
 local aims, hits = {}, {} -- an enemy token -> the GUID it attacks; a GUID -> how many enemies attack it
-local preview, held, owned, pending -- preview: "party" or "raid"
+local preview, held, owned, pending, targeted -- preview: "party" or "raid"; targeted: your target's button
 -- What the last pass registered and laid out. A roster pass (many a second in
 -- a battleground) does both again only when they change; a page row forgets them.
 local listened, fitted
@@ -69,7 +68,16 @@ local function Clear(b)
     if not b.unit and not b:IsShown() then return end
     b.unit, b.name, b.guid = nil, nil, nil
     b:SetAttribute("unit", nil)
+    R.Target(b, false)
     b:Hide()
+end
+
+-- The outline moves to the button of your target, if it is a member.
+local function Target()
+    local b = byGUID[UnitGUID("target")]
+    if targeted and targeted ~= b then R.Target(targeted, false) end
+    targeted = b
+    if b then R.Target(b, true) end
 end
 
 local function Attacked(b) return b.guid ~= nil and hits[b.guid] ~= nil end
@@ -160,7 +168,8 @@ end
 -- Everyone in the group, raid groups as columns, the party as one.
 local function Roster()
     pending = nil
-    if preview or not db.enabled then return end
+    if preview then return end
+    if not db.enabled then return grid:Hide() end -- a Layout page preview ended with the grid off
     for g = 1, 8 do count[g] = 0 end
     table.wipe(units)
     table.wipe(byUnit)
@@ -185,6 +194,7 @@ local function Roster()
     for g = 1, 8 do
         if count[g] > 0 then columns, rows = g, math.max(rows, count[g]) end
     end
+    Target()
     Listen(raid > 0 and #units or -#units)
     Fit(columns, rows)
     grid:SetShown(rows > 0)
@@ -198,7 +208,7 @@ end
 grid:SetScript("OnEvent", function(_, e, unit, a2)
     local b = byUnit[unit]
     if b then
-        if e == "UNIT_HEALTH" or e == "UNIT_MAXHEALTH" then R.Health(b)
+        if e == "UNIT_HEALTH" or e == "UNIT_MAXHEALTH" or e == "INCOMING_RESURRECT_CHANGED" then R.Health(b)
         elseif e == "UNIT_AURA_DELTA" then R.AuraDelta(b, a2)
         elseif e == "UNIT_IN_RANGE_UPDATE" then R.Range(b, a2)
         elseif e == "UNIT_NAME_UPDATE" then R.Identity(b)
@@ -210,7 +220,8 @@ grid:SetScript("OnEvent", function(_, e, unit, a2)
     elseif e == "NAME_PLATE_UNIT_REMOVED" then
         Aim(unit, true)
     elseif e == "PLAYER_TARGET_CHANGED" then
-        Aim("target")
+        Target()
+        if db.aggro then Aim("target") end
     elseif e == "RAID_TARGET_UPDATE" then
         for token, member in pairs(byUnit) do R.Mark(member, GetRaidTargetIndex(token)) end
     elseif e == "GROUP_ROSTER_UPDATE" then
@@ -224,8 +235,31 @@ end)
 
 -- The stock party frames and the client's grid (Turtle_GroupUI, FrameXML) ------
 
-for i = 1, 4 do
+for i = 1, MAX_PARTY_MEMBERS do
     _G["PartyMemberFrame" .. i]:HookScript("OnShow", function(frame) if owned then frame:Hide() end end)
+end
+
+-- Hidden, the stock party frames would still run every unit event of the group:
+-- each frame, its two bars, its pet frame and the pet's bar. Off, their own
+-- OnLoad runs again (PartyFrameTemplates.xml 166-172, 411-421).
+local PARTS = { "", "HealthBar", "ManaBar", "PetFrame", "PetFrameHealthBar" }
+local function PartyFrames(on)
+    local old = this
+    for i = 1, MAX_PARTY_MEMBERS do
+        local p = "PartyMemberFrame" .. i
+        if on then
+            for _, part in ipairs(PARTS) do _G[p .. part]:UnregisterAllEvents() end
+        else
+            this = _G[p .. "PetFrame"]
+            UnitFrame_Initialize("partypet" .. i, _G[p .. "PetFrameName"], _G[p .. "PetFramePortrait"],
+                _G[p .. "PetFrameHealthBar"], _G[p .. "PetFrameHealthBarText"])
+            this = _G[p]
+            UnitFrame_Initialize("party" .. i, _G[p .. "Name"], _G[p .. "Portrait"], _G[p .. "HealthBar"],
+                _G[p .. "HealthBarText"], _G[p .. "ManaBar"], _G[p .. "ManaBarText"])
+            PartyMemberFrame_OnLoad()
+        end
+    end
+    this = old
 end
 
 -- Its saved choice (GROUP_ENABLED) is left alone. Its one-time setup at the
@@ -264,6 +298,7 @@ local function Own(on)
     if owned == on then return end
     owned = on
     Members(on)
+    PartyFrames(on)
     if not on then return nativeToggle() end -- its grid back as its option says, and the party frames
     GroupFrame:UnregisterAllEvents()
     GroupFrame:RegisterEvent("PLAYER_ENTERING_WORLD")
@@ -332,9 +367,8 @@ grid:SetScript("OnHide", function() handle:UnregisterEvent("MODIFIER_STATE_CHANG
 function R.apply.enabled()
     Own(db.enabled)
     if db.enabled then
-        for _, e in ipairs({ "PLAYER_ENTERING_WORLD", "GROUP_ROSTER_UPDATE" }) do
-            grid:RegisterEvent(e)
-        end
+        grid:RegisterEvent("PLAYER_ENTERING_WORLD")
+        grid:RegisterEvent("GROUP_ROSTER_UPDATE")
         return Roster()
     end
     preview, listened, fitted = nil, nil, nil

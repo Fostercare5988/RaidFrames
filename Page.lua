@@ -1,7 +1,6 @@
 -- The RaidFrames pages in ClassicAPI's Settings window (AddOn Options, or
 -- /fraid): what each member shows, in play order, and a Layout page for the sizes.
 local _, R = ...
-if not R.apply then return end
 
 local db = RaidFramesDB
 local category

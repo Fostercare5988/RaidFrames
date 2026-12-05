@@ -1,8 +1,8 @@
 ## Interface: 11200
 ## Title: |cffff9e38RaidFrames|r |cffffd6a8[Fostercare5988]|r
-## Notes: One clean grid for party and raid: health, range, dispel border, aggro, your buffs and debuffs
+## Notes: One clean grid for party and raid: health, range, dispel border, aggro, your target, your buffs and debuffs
 ## Author: Fostercare5988
-## Version: 1.2.0
+## Version: 1.3.0
 ## IconTexture: Interface\AddOns\RaidFrames\media\RaidFrames-Icon
 ## SavedVariablesPerCharacter: RaidFramesDB
 ## LoadSavedVariablesFirst: 1
