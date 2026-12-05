@@ -1,6 +1,7 @@
 -- One member: health over a thin power bar, the name with its health under it,
--- range, raid mark, leader crown, the aggro strip, your target's outline and the
--- dispel border. Each part is written only when it changes.
+-- heals on their way, range, raid mark, leader crown, the ready check's mark, the
+-- aggro strip, your target's outline and the dispel border. Each part is written
+-- only when it changes.
 local _, R = ...
 
 local db = RaidFramesDB
@@ -78,6 +79,10 @@ function R.NewButton(parent, name)
     b:SetScript("OnEnter", Enter)
     b:SetScript("OnLeave", Leave)
     b.health, b.power = Bar(b, "TOPLEFT", "TOPRIGHT", -1), Bar(b, "BOTTOMLEFT", "BOTTOMRIGHT", 1)
+    b.predict = b.health:CreateTexture(nil, "BORDER") -- over the bar's background, beside its fill
+    b.predict:SetTexture(BAR)
+    b.predict:SetVertexColor(0.3, 1, 0.3, 0.5)
+    b.predict:Hide()
     -- The texts, marks and the aggro strip sit above the icons, so a debuff never hides a name.
     local top = CreateFrame("Frame", nil, b)
     top:SetAllPoints(b)
@@ -88,6 +93,7 @@ function R.NewButton(parent, name)
     b.mark = Square(top, 12, "TOPRIGHT", 3, 5)
     b.mark:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons")
     b.crown = Square(top, 8, "TOPLEFT", -3, 4)
+    b.ready = Square(top, 14, "LEFT", 3, 0)
     b.aggro = top:CreateTexture(nil, "OVERLAY")
     b.aggro:SetTexture(1, 0, 0, 1)
     b.aggro:SetPoint("TOPLEFT", b.health, "TOPLEFT", 0, 0)
@@ -168,6 +174,28 @@ function R.Health(b)
     local hp, max = UnitHealth(unit), UnitHealthMax(unit)
     Fill(b.health, hp, max)
     HealthText(b, State(unit) or Shown(hp, max))
+    R.Predict(b)
+end
+
+-- The heals on their way (Heals.lua) past the health, up to full: a lighter
+-- stretch of the bar, moved only when its place or width in pixels changes.
+function R.Predict(b)
+    local bar = b.health
+    local hp, max = bar.value or 0, bar.max or 0
+    local inc = b.guid and max > 0 and math.min(R.Incoming(b.guid), max - hp) or 0
+    local x, width = 0, 0
+    if inc > 0 then
+        local w = db.width - 2
+        x, width = math.floor(w * hp / max + 0.5), math.floor(w * inc / max + 0.5)
+    end
+    if b.predictX == x and b.predictW == width then return end
+    b.predictX, b.predictW = x, width
+    if width < 1 then return b.predict:Hide() end
+    b.predict:ClearAllPoints()
+    b.predict:SetPoint("TOPLEFT", bar, "TOPLEFT", x, 0)
+    b.predict:SetPoint("BOTTOMLEFT", bar, "BOTTOMLEFT", x, 0)
+    b.predict:SetWidth(width)
+    b.predict:Show()
 end
 
 -- Who has a power bar: mana users, everyone or no one (the page's Power bar).
@@ -208,6 +236,14 @@ function R.Crown(b, rank)
     b.crown:SetShown(CROWNS[rank] and true or false)
 end
 
+-- The ready check's mark (ReadyCheck.lua): a texture path, or nil.
+function R.Ready(b, mark)
+    if b.readyMark == mark then return end
+    b.readyMark = mark
+    if mark then b.ready:SetTexture(mark) end
+    b.ready:SetShown(mark ~= nil)
+end
+
 -- The red strip: an enemy in view is attacking the member (Grid.lua counts them).
 function R.Aggro(b, on)
     on = on and true or false
@@ -243,6 +279,7 @@ function R.Refresh(b, aggro)
     R.Range(b, UnitInRange(b.unit)) -- vanillaforge-ignore: range-poll-ticker (once as a member takes the button)
     R.Mark(b, GetRaidTargetIndex(b.unit))
     R.Crown(b, b.rank)
+    R.Ready(b, R.Answer(b.name))
     R.Aggro(b, aggro)
     R.Auras(b)
 end
@@ -266,6 +303,8 @@ function R.Sample(b, g, m)
     Fill(b.health, hp, 4000)
     b.missing = nil -- the Health text choice may have changed
     HealthText(b, state < 0 and state or Shown(hp, 4000))
+    R.Predict(b)
+    R.Ready(b, nil)
     Alpha(b, m == 5 and 0.45 or 1)
     R.Mark(b, m == 1 and g or nil)
     R.Crown(b, g == 1 and m == 1 and 2 or 0)

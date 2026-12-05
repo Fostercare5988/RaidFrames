@@ -16,6 +16,11 @@ party frames and the game's own group frames.
   target and every enemy nameplate's.
 - **Your target** has a white outline; a dead member shows **Res** while
   someone casts a resurrection on them.
+- **Heals on their way:** a light green stretch past a member's health while
+  anyone casts a heal at them, as big as that healer's last heal with that
+  spell (before the first, the spell's own numbers).
+- **Ready check:** a tick, cross or question mark on each member while one
+  runs, whoever started it; no answer in 30 seconds counts as not ready.
 - **Your buffs** along the top (your heals over time and shields first), up to
   three **debuffs** along the bottom (the ones you can remove first, `+N` for
   the rest), and a corner for a heal over time someone else cast.
@@ -29,7 +34,8 @@ The cross on the minimap: **click** to turn the grid on or off, show the party o
 
 ## Requirements
 
-WoW 1.12.1 (build 5875) with **[ClassicAPI](https://github.com/brues-code/ClassicAPI)** loaded.
+WoW 1.12.1 (build 5875) with **[ClassicAPI](https://github.com/brues-code/ClassicAPI)** and
+**[NamPower](https://github.com/brues-code/nampower)** loaded (NamPower reports the heals being cast).
 
 ## Installation
 

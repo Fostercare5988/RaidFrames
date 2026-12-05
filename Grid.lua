@@ -80,6 +80,12 @@ local function Target()
     if b then R.Target(b, true) end
 end
 
+-- For Heals.lua and ReadyCheck.lua: a shown member's button by GUID, and each one.
+function R.Member(guid) return byGUID[guid] end
+function R.EachMember(fn)
+    for _, b in pairs(byUnit) do fn(b) end
+end
+
 local function Attacked(b) return b.guid ~= nil and hits[b.guid] ~= nil end
 
 -- What enemy `token` attacks now: its target, while you can attack it. `gone`:
@@ -137,6 +143,8 @@ local function Listen(key)
     for _, e in ipairs(GROUP_EVENTS) do
         if on then grid:RegisterEvent(e) else grid:UnregisterEvent(e) end
     end
+    R.HealsListen(on)
+    R.ReadyListen(on)
     local aggro = on and db.aggro
     for _, e in ipairs(AGGRO_EVENTS) do
         if aggro then grid:RegisterEvent(e) else grid:UnregisterEvent(e) end
