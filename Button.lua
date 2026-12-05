@@ -176,7 +176,7 @@ function R.Power(b, token)
     local want = WantsPower(kind)
     if b.powerShown ~= want then b.powerShown = want; R.Size(b) end
     if not want then return end
-    local max = UnitManaMax(b.unit)
+    local max = UnitManaMax(b.unit) -- vanillaforge-ignore: power-polled (on UNIT_POWER_UPDATE)
     Fill(b.power, UnitMana(b.unit), max > 0 and max or 1)
     Paint(b.power, ManaBarColor[kind] or ManaBarColor[0])
 end
@@ -222,7 +222,7 @@ function R.Refresh(b, aggro)
     R.Identity(b)
     R.Power(b)
     R.Health(b)
-    R.Range(b, UnitInRange(b.unit))
+    R.Range(b, UnitInRange(b.unit)) -- vanillaforge-ignore: range-poll-ticker (once as a member takes the button)
     R.Mark(b, GetRaidTargetIndex(b.unit))
     R.Crown(b, b.rank)
     R.Aggro(b, aggro)

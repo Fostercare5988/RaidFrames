@@ -250,7 +250,7 @@ local function Members(on)
             frame.unit = nil
             frame:Hide()
         elseif pet and frame then
-            frame:RegisterEvent("UNIT_HEALTH")
+            frame:RegisterEvent("UNIT_HEALTH") -- vanillaforge-ignore: unfiltered-unit-events (the stock pet frame's own, given back)
         elseif frame then
             local old = this
             this = frame
