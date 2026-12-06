@@ -1,10 +1,9 @@
 -- One member: health over a thin power bar, the name with its health under it,
 -- heals on their way, range, raid mark, leader crown, the ready check's mark, the
--- aggro strip, your target's outline and the dispel border. Each part is written
--- only when it changes.
+-- attackers (a strip or their count), your target's outline and the dispel border.
+-- Each part is written only when it changes, and shows as the place's page says (R.here).
 local _, R = ...
 
-local db = RaidFramesDB
 local Text = R.Text
 local BAR, WHITE = "Interface\\AddOns\\RaidFrames\\img\\bar.tga", "Interface\\Buttons\\WHITE8X8"
 local BACKDROP = { bgFile = WHITE, edgeFile = WHITE, edgeSize = 1, insets = { left = 0, right = 0, top = 0, bottom = 0 } }
@@ -13,6 +12,8 @@ local CROWNS = { "Interface\\GroupFrame\\UI-Group-AssistantIcon", "Interface\\Gr
 R.EDGE = 2 -- the dispel border's width; the icons keep inside it
 -- Health states other than a number.
 local OFF, GHOST, DEAD, RES = -1, -2, -3, -4
+local NUMBERS = {} -- the attackers' count as text, made once
+for i = 1, 41 do NUMBERS[i] = tostring(i) end
 local STATES = { [OFF] = "|cff888888Off|r", [GHOST] = "|cffaaaaaaGhost|r", [DEAD] = "|cffff2020Dead|r",
     [RES] = "|cff40ff40Res|r" }
 
@@ -100,6 +101,9 @@ function R.NewButton(parent, name)
     b.aggro:SetPoint("BOTTOMLEFT", b.health, "BOTTOMLEFT", 0, 0)
     b.aggro:SetWidth(2)
     b.aggro:Hide()
+    b.attackers = top:CreateFontString(nil, "OVERLAY")
+    b.attackers:SetPoint("LEFT", b.health, "LEFT", 3, 0)
+    b.attackers:SetTextColor(1, 0.15, 0.1)
     b.border = CreateFrame("Frame", nil, b)
     b.border:SetAllPoints(b)
     b.border:SetFrameLevel(b:GetFrameLevel() + 6)
@@ -111,10 +115,10 @@ function R.NewButton(parent, name)
     return b
 end
 
--- The page's sizes; the power bar takes room only while it shows. The icons
+-- The place's sizes; the power bar takes room only while it shows. The icons
 -- follow at their next layout.
 function R.Size(b)
-    local w, h, s = db.width, db.height, db.textSize
+    local w, h, s = R.here.width, R.here.height, R.here.textSize
     local ph = b.powerShown and math.max(2, math.floor(h / 10)) or 0
     b:SetWidth(w); b:SetHeight(h)
     b.health:SetHeight(h - 2 - (ph > 0 and ph + 1 or 0))
@@ -124,6 +128,7 @@ function R.Size(b)
     b.hp:SetFont(STANDARD_TEXT_FONT, math.max(6, s - 1))
     b.nameText:SetWidth(w - 8)
     b.hp:SetWidth(w - 8)
+    b.attackers:SetFont(STANDARD_TEXT_FONT, s, "OUTLINE")
 end
 
 -- Class colour and name. The raid roster knows both for every member;
@@ -141,7 +146,7 @@ end
 -- What the text under the name shows while the member lives: missing points,
 -- the percent left, or nothing (the page's Health text); 0 at full health.
 local function Shown(hp, max)
-    local mode = db.healthText
+    local mode = R.here.healthText
     if mode == "MISSING" then return max - hp end
     if mode == "PERCENT" and max > 0 and hp < max then return math.max(1, math.floor(hp / max * 100)) end
     return 0
@@ -149,12 +154,12 @@ end
 
 -- `key`: OFF, GHOST, DEAD or Shown's number. The text is built only when it changes.
 local function HealthText(b, key)
-    if b.missing == key then return end
-    b.missing = key
+    if b.hpKey == key then return end
+    b.hpKey = key
     local text = STATES[key]
     if not text then
         if key <= 0 then text = ""
-        elseif db.healthText == "PERCENT" then text = key .. "%"
+        elseif R.here.healthText == "PERCENT" then text = key .. "%"
         else text = "-" .. AbbreviateNumbers(key) end
     end
     Text(b.hp, text)
@@ -182,10 +187,10 @@ end
 function R.Predict(b)
     local bar = b.health
     local hp, max = bar.value or 0, bar.max or 0
-    local inc = b.guid and max > 0 and math.min(R.Incoming(b.guid), max - hp) or 0
+    local inc = R.here.predict and b.guid and max > 0 and math.min(R.Incoming(b.guid), max - hp) or 0
     local x, width = 0, 0
     if inc > 0 then
-        local w = db.width - 2
+        local w = R.here.width - 2
         x, width = math.floor(w * hp / max + 0.5), math.floor(w * inc / max + 0.5)
     end
     if b.predictX == x and b.predictW == width then return end
@@ -200,7 +205,8 @@ end
 
 -- Who has a power bar: mana users, everyone or no one (the page's Power bar).
 local function WantsPower(kind)
-    return db.powerBar == "ALL" or db.powerBar == "MANA" and kind == 0
+    local mode = R.here.powerBar
+    return mode == "ALL" or mode == "MANA" and kind == 0
 end
 
 -- `token`: the event's powerType; the bar shows the unit's own power, so another
@@ -222,38 +228,44 @@ local function Alpha(b, alpha)
     if b.alpha ~= alpha then b.alpha = alpha; b:SetAlpha(alpha) end
 end
 function R.Range(b, inRange)
-    Alpha(b, not UnitIsConnected(b.unit) and 0.4 or (inRange or b.me) and 1 or 0.45)
+    Alpha(b, not UnitIsConnected(b.unit) and 0.4 or (inRange or b.me or not R.here.range) and 1 or 0.45)
 end
 
 function R.Mark(b, index)
+    if not R.here.marks then index = nil end
     if index then SetRaidTargetIconTexture(b.mark, index) end
     b.mark:SetShown(index and true or false)
 end
 
 -- rank: 2 the leader, 1 an assistant.
 function R.Crown(b, rank)
+    if not R.here.crown then rank = nil end
     if CROWNS[rank] then b.crown:SetTexture(CROWNS[rank]) end
     b.crown:SetShown(CROWNS[rank] and true or false)
 end
 
 -- The ready check's mark (ReadyCheck.lua): a texture path, or nil.
 function R.Ready(b, mark)
+    if not R.here.ready then mark = nil end
     if b.readyMark == mark then return end
     b.readyMark = mark
     if mark then b.ready:SetTexture(mark) end
     b.ready:SetShown(mark ~= nil)
 end
 
--- The red strip: an enemy in view is attacking the member (Grid.lua counts them).
-function R.Aggro(b, on)
-    on = on and true or false
+-- `n`: how many enemies in view attack the member, or nil (Grid.lua counts them).
+-- The place's Attackers: a red strip, the count in red at the left, or nothing.
+function R.Aggro(b, n)
+    local mode = R.here.aggro
+    local on = mode == "STRIP" and n ~= nil
     if b.aggroOn ~= on then b.aggroOn = on; b.aggro:SetShown(on) end
+    Text(b.attackers, mode == "COUNT" and n and NUMBERS[n] or "")
 end
 
 -- Your target: the member's 1 px edge white, not black (Grid.lua finds it by
 -- GUID). The dispel border lies over it while it shows.
 function R.Target(b, on)
-    on = on and true or false
+    on = on and R.here.outline and true or false
     if b.targetOn == on then return end
     b.targetOn = on
     local c = on and 1 or 0
@@ -262,7 +274,7 @@ end
 
 -- `kind`: the dispel type of a debuff you can remove, or nil. The border takes its colour.
 function R.Dispel(b, kind)
-    local c = db.dispel and kind and DebuffTypeColor[kind] or nil
+    local c = R.here.dispel and kind and DebuffTypeColor[kind] or nil
     if b.dispelC == c then return end
     b.dispelC = c
     if c then b.border:SetBackdropBorderColor(c.r, c.g, c.b, 1) end
@@ -270,8 +282,9 @@ function R.Dispel(b, kind)
 end
 
 -- Everything, when a member takes the button. The power bar first: it sets the heights.
+-- `aggro`: how many enemies in view attack the member, or nil.
 function R.Refresh(b, aggro)
-    b.missing, b.alpha, b.aggroOn, b.powerShown = nil, nil, nil, nil
+    b.hpKey, b.alpha, b.aggroOn, b.powerShown = nil, nil, nil, nil
     b.me = UnitIsUnit(b.unit, "player") and true or false
     R.Identity(b)
     R.Power(b)
@@ -301,13 +314,13 @@ function R.Sample(b, g, m)
     local state = g == 8 and m == 5 and OFF or SAMPLE[m]
     local hp = state < 0 and 0 or 4000 - state
     Fill(b.health, hp, 4000)
-    b.missing = nil -- the Health text choice may have changed
+    b.hpKey = nil -- the Health text choice may have changed
     HealthText(b, state < 0 and state or Shown(hp, 4000))
     R.Predict(b)
     R.Ready(b, nil)
     Alpha(b, m == 5 and 0.45 or 1)
     R.Mark(b, m == 1 and g or nil)
     R.Crown(b, g == 1 and m == 1 and 2 or 0)
-    R.Aggro(b, db.aggro and m == 3)
+    R.Aggro(b, m == 3 and 2 or nil)
     R.SampleAuras(b, m)
 end

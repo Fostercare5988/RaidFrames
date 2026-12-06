@@ -1,5 +1,5 @@
 -- RaidFrames: the minimap button (1.2.0). Click: a menu (the grid on or off, the
--- party and raid previews, a ready check when you lead or assist a raid);
+-- preview of the place you are in, a ready check when you lead or assist a raid);
 -- right-click: the page; drag: round the minimap, the angle saved. AutoLazy's tray
 -- takes it in like any other minimap button.
 local _, R = ...
@@ -25,13 +25,16 @@ end
 -- The menu (XMLUtil.md, Menus and dropdowns). The grid's switch goes through the page's
 -- setting; a preview is the page's button, pressed again to end it.
 local function Enabled() return db.enabled end
-local function Previewing(kind) return R.Previewing() == kind end
+local function Previewing(key) return R.Previewing() == key end
 local function Menu(_, root)
     root:CreateTitle("RaidFrames")
     root:CreateCheckbox("Use the grid", Enabled, function() Settings.SetValue("RaidFrames_enabled", not db.enabled) end)
     if db.enabled then
-        root:CreateCheckbox("Party preview", Previewing, R.Preview, "party")
-        root:CreateCheckbox("Raid preview", Previewing, R.Preview, "raid")
+        -- The place in use, or the one previewed (pressed again, the preview ends).
+        local key = R.Previewing() or R.place
+        for _, place in ipairs(R.PLACES) do
+            if place.key == key then root:CreateCheckbox(place.name .. " preview", Previewing, R.Preview, key) end
+        end
     end
     -- The client's ready check: a raid's leader and assistants only (stock 1.12).
     if GetNumRaidMembers() > 0 and (IsRaidLeader() or IsRaidOfficer()) then
@@ -63,7 +66,7 @@ end)
 button:SetScript("OnEnter", function()
     GameTooltip:SetOwner(this, "ANCHOR_LEFT")
     GameTooltip:SetText("RaidFrames")
-    GameTooltip:AddLine("Click: the grid, previews, ready check. Right-click: settings. Drag: move.", 1, 1, 1)
+    GameTooltip:AddLine("Click: the grid, this place's preview, ready check. Right-click: settings. Drag: move.", 1, 1, 1)
     GameTooltip:Show()
 end)
 button:SetScript("OnLeave", function() GameTooltip:Hide() end)
