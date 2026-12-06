@@ -15,7 +15,7 @@ R.DEFAULTS = { enabled = true, minimap = true, minimapAngle = 23 } -- the button
 -- The aura rules follow Cell's (enderneko/Cell, Defaults): no row of every buff you
 -- cast, but your heals over time, and the rest by kind.
 local function Defaults(...)
-    local d = { outline = true, predict = true, marks = true, crown = true, ready = true, dispel = true,
+    local d = { grid = true, outline = true, predict = true, marks = true, crown = true, ready = true, dispel = true,
         hots = true, range = true, healthText = "MISSING", powerBar = "MANA", aggro = "STRIP",
         buffs = true, buffMax = 3, debuffs = true, debuffMax = 3, debuffKind = "ALL",
         cc = true, defensives = true, missing = true, long = false,

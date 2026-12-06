@@ -2,7 +2,7 @@
 ## Title: |cffff9e38RaidFrames|r |cffffd6a8[Fostercare5988]|r
 ## Notes: One clean grid for party and raid, set up per place: health, range, dispel border, attackers, your target, heals on their way, ready check, your heals over time, crowd control, defensives and debuffs
 ## Author: Fostercare5988
-## Version: 1.5.0
+## Version: 1.5.1
 ## IconTexture: Interface\AddOns\RaidFrames\media\RaidFrames-Icon
 ## SavedVariablesPerCharacter: RaidFramesDB
 ## LoadSavedVariablesFirst: 1

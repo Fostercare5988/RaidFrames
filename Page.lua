@@ -144,6 +144,33 @@ local function Page(place)
                 .. "where you want it here. Press again or close this window to end it.", true))
     end
 
+    -- The place's own switch, then its preview and Copy from: no heading, so the page
+    -- still fits without scrolling.
+    Settings.CreateCheckbox(page, Setting(page, "grid", "Use the grid here"), "Off: no grid in this place "
+        .. "(the game's party and raid frames stay hidden). The other places keep theirs.")
+    Preview(layout)
+    -- Copy from: this place takes another's settings, all but its spot and its switch.
+    local copied = ""
+    local copy = Settings.RegisterProxySetting(page, "RaidFrames_" .. key .. "_copy", Settings.VarType.String,
+        "Copy from", "", function() return copied end,
+        function(from)
+            local source = db.places[from]
+            if not source or from == key then return end
+            copied = from
+            for name, value in pairs(source) do
+                if name ~= "at" and name ~= "grid" then set[name] = value end
+            end
+            R.hold = true
+            for _, setting in ipairs(settings) do setting:NotifyUpdate() end
+            R.hold = nil
+            R.Changed(key)
+        end)
+    local others = {}
+    for _, p in ipairs(R.PLACES) do
+        if p.key ~= key then others[#others + 1] = { p.key, p.name } end
+    end
+    Settings.CreateDropdown(page, copy, Choices(others), "This place takes all of that place's settings and sizes; "
+        .. "its spot and Use the grid here stay.")
     Header(layout, "On each member")
     Choose("show", "Show", SHOW, "What each member shows besides the name and health.")
     Dropdown(page, "healthText", "Health text", HEALTH, "What shows under the name.")
@@ -158,30 +185,6 @@ local function Page(place)
     Dropdown(page, "debuffKind", "Which debuffs", KINDS, "Which debuffs show.")
         :SetParentInitializer(debuffs, function() return set.debuffs end)
     Choose("also", "Also show", ALSO, "More on each member.")
-    Header(layout, "This place")
-    Preview(layout)
-    -- Copy from: this place takes another's settings, all but its spot.
-    local copied = ""
-    local copy = Settings.RegisterProxySetting(page, "RaidFrames_" .. key .. "_copy", Settings.VarType.String,
-        "Copy from", "", function() return copied end,
-        function(from)
-            local source = db.places[from]
-            if not source or from == key then return end
-            copied = from
-            for name, value in pairs(source) do
-                if name ~= "at" then set[name] = value end
-            end
-            R.hold = true
-            for _, setting in ipairs(settings) do setting:NotifyUpdate() end
-            R.hold = nil
-            R.Changed(key)
-        end)
-    local others = {}
-    for _, p in ipairs(R.PLACES) do
-        if p.key ~= key then others[#others + 1] = { p.key, p.name } end
-    end
-    Settings.CreateDropdown(page, copy, Choices(others), "This place takes all of that place's settings and sizes; "
-        .. "its spot stays.")
 
     local sub, rows = Settings.RegisterVerticalLayoutSubcategory(page, "Layout")
     Header(rows, "Size")

@@ -243,7 +243,9 @@ local function Roster()
     table.wipe(units)
     table.wipe(byUnit)
     table.wipe(byGUID)
-    if raid > 0 then
+    -- The place's Use the grid here off: no member, so no button, event or grid.
+    if not R.here.grid then
+    elseif raid > 0 then
         for i = 1, raid do
             local name, rank, group, _, _, class, _, online = GetRaidRosterInfo(i)
             Assign(group, RAID[i], name, class, rank, online and true or false)
