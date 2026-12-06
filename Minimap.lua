@@ -28,12 +28,12 @@ local function Enabled() return db.enabled end
 local function Previewing(key) return R.Previewing() == key end
 local function Menu(_, root)
     root:CreateTitle("RaidFrames")
-    root:CreateCheckbox("Use the grid", Enabled, function() Settings.SetValue("RaidFrames_enabled", not db.enabled) end)
+    root:CreateCheckbox("Enable", Enabled, function() Settings.SetValue("RaidFrames_enabled", not db.enabled) end)
     if db.enabled then
         -- The place in use, or the one previewed (pressed again, the preview ends).
         local key = R.Previewing() or R.place
         for _, place in ipairs(R.PLACES) do
-            if place.key == key then root:CreateCheckbox(place.name .. " preview", Previewing, R.Preview, key) end
+            if place.key == key then root:CreateCheckbox("Preview", Previewing, R.Preview, key) end
         end
     end
     -- The client's ready check: a raid's leader and assistants only (stock 1.12).
@@ -66,7 +66,7 @@ end)
 button:SetScript("OnEnter", function()
     GameTooltip:SetOwner(this, "ANCHOR_LEFT")
     GameTooltip:SetText("RaidFrames")
-    GameTooltip:AddLine("Click: the grid, this place's preview, ready check. Right-click: settings. Drag: move.", 1, 1, 1)
+    GameTooltip:AddLine("Click: menu. Right-click: settings. Drag: move.", 1, 1, 1)
     GameTooltip:Show()
 end)
 button:SetScript("OnLeave", function() GameTooltip:Hide() end)

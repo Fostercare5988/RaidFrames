@@ -9,45 +9,21 @@ local _, R = ...
 local db = RaidFramesDB
 local category, pages = nil, {}
 
-local HEALTH = {
-    { "MISSING", "Missing", "-1.2K: the health a member is missing." },
-    { "PERCENT", "Percent", "85%: the health a member has left." },
-    { "NONE", "None", "Only Dead, Ghost and Off." },
-}
-local POWER = {
-    { "MANA", "Mana users", "A thin mana bar on priests, mages, druids and the rest; none on warriors and rogues." },
-    { "ALL", "Everyone", "Mana, rage and energy." },
-    { "NONE", "None", "No power bars: health takes the room." },
-}
-local ATTACKERS = {
-    { "STRIP", "Strip", "A red strip on the left of a member an enemy attacks." },
-    { "COUNT", "Count", "How many enemies attack the member, in red on the left." },
-    { "OFF", "None" },
-}
-local KINDS = {
-    { "YOURS", "Removable by you", "Only the debuffs you can remove." },
-    { "ANYONE", "Removable by anyone", "Magic, curses, poisons and diseases." },
-    { "ALL", "All", "Every debuff; the ones you can remove first." },
-}
+local HEALTH = { { "MISSING", "Missing" }, { "PERCENT", "Percent" }, { "NONE", "None" } }
+local POWER = { { "MANA", "Mana" }, { "ALL", "All" }, { "NONE", "None" } }
+local ATTACKERS = { { "STRIP", "Strip" }, { "COUNT", "Count" }, { "OFF", "None" } }
+local KINDS = { { "YOURS", "Yours" }, { "ANYONE", "Dispellable" }, { "ALL", "All" } }
 local CORNERS = { { "TOPLEFT", "Top left" }, { "TOPRIGHT", "Top right" }, { "BOTTOMLEFT", "Bottom left" },
     { "BOTTOMRIGHT", "Bottom right" } }
--- The switches each tick dropdown holds: { key, label, tooltip }.
+-- The switches each tick dropdown holds: { key, label }.
 local SHOW = {
-    { "outline", "Your target's outline", "A white edge on the member you target." },
-    { "predict", "Heals on the way", "A light stretch past the health while someone casts a heal at the member." },
-    { "marks", "Raid marks" }, { "crown", "Leader crown" },
-    { "ready", "Ready check", "A tick, cross or question mark while a ready check runs." },
-    { "dispel", "Dispel border", "The border in the debuff's colour when you can remove it." },
-    { "hots", "Others' heals over time", "A small icon at the bottom left: a heal over time or a shield someone else cast." },
-    { "range", "Range fade", "Members out of range are dimmed." },
+    { "outline", "Target outline" }, { "predict", "Incoming heals" }, { "marks", "Raid marks" },
+    { "crown", "Leader crown" }, { "ready", "Ready check" }, { "dispel", "Dispel border" },
+    { "hots", "Other HoTs" }, { "range", "Range fade" },
 }
 local ALSO = {
-    { "cc", "Crowd control", "Polymorph, fear, stuns and the like, large in the centre. Slows stay small." },
-    { "defensives", "Big defensives", "Shield Wall, Divine Shield, Ice Block and the like, in a free corner." },
-    { "missing", "Missing buffs", "Out of combat, a faded icon of your buff on a member without it, when at least "
-        .. "half the group has it." },
-    { "long", "Your long buffs", "Fortitude, Mark of the Wild, blessings and the rest of your buffs, after your "
-        .. "heals over time." },
+    { "cc", "Crowd control" }, { "defensives", "Defensives" }, { "missing", "Missing buffs" },
+    { "long", "Long buffs" },
 }
 
 local function Numbers(low, high, step)
@@ -119,35 +95,33 @@ local function Page(place)
         return Keep(Settings.RegisterAddOnSetting(on, "RaidFrames_" .. key .. "_" .. name, name, set, kind, label, v))
     end
     local function Header(l, text) l:AddInitializer(CreateSettingsListSectionHeaderInitializer(text)) end
-    local function Dropdown(on, name, label, list, tip)
-        return Settings.CreateDropdown(on, Setting(on, name, label), Choices(list), tip)
+    local function Dropdown(on, name, label, list)
+        return Settings.CreateDropdown(on, Setting(on, name, label), Choices(list))
     end
-    local function Slider(on, name, label, low, high, step, tip)
-        return Settings.CreateSlider(on, Setting(on, name, label), Numbers(low, high, step), tip)
+    local function Slider(on, name, label, low, high, step)
+        return Settings.CreateSlider(on, Setting(on, name, label), Numbers(low, high, step))
     end
-    local function Choose(name, label, list, tip)
+    local function Choose(name, label, list)
         local setting, options = Ticks(page, "RaidFrames_" .. key .. "_" .. name, label, set, list, defaults)
         Keep(setting)
-        local row = Settings.CreateDropdown(page, setting, options, tip)
+        local row = Settings.CreateDropdown(page, setting, options)
         row.getSelectionTextFunc = Summary(set, list)
         return row
     end
-    local function Switch(name, label, tip, count, countTip)
-        local init = CreateSettingsCheckboxSliderInitializer(Setting(page, name, label), label, tip,
-            Setting(page, count, "Shown"), Numbers(1, 8, 1), "Shown", countTip)
+    local function Switch(name, label, count)
+        local init = CreateSettingsCheckboxSliderInitializer(Setting(page, name, label), label, nil,
+            Setting(page, count, "Shown"), Numbers(1, 8, 1), "Shown")
         layout:AddInitializer(init)
         return init
     end
     local function Preview(l)
-        l:AddInitializer(CreateSettingsButtonInitializer("Preview frames", "Preview",
-            function() R.Preview(key) end, "This place's members with samples, and a handle to drag the grid "
-                .. "where you want it here. Press again or close this window to end it.", true))
+        l:AddInitializer(CreateSettingsButtonInitializer("Preview", "Show",
+            function() R.Preview(key) end, "Drag the handle to move it here.", true))
     end
 
     -- The place's own switch, then its preview and Copy from: no heading, so the page
     -- still fits without scrolling.
-    Settings.CreateCheckbox(page, Setting(page, "grid", "Use the grid here"), "Off: no grid in this place "
-        .. "(the game's party and raid frames stay hidden). The other places keep theirs.")
+    Settings.CreateCheckbox(page, Setting(page, "grid", "Enable"))
     Preview(layout)
     -- Copy from: this place takes another's settings, all but its spot and its switch.
     local copied = ""
@@ -169,46 +143,40 @@ local function Page(place)
     for _, p in ipairs(R.PLACES) do
         if p.key ~= key then others[#others + 1] = { p.key, p.name } end
     end
-    Settings.CreateDropdown(page, copy, Choices(others), "This place takes all of that place's settings and sizes; "
-        .. "its spot and Use the grid here stay.")
-    Header(layout, "On each member")
-    Choose("show", "Show", SHOW, "What each member shows besides the name and health.")
-    Dropdown(page, "healthText", "Health text", HEALTH, "What shows under the name.")
-    Dropdown(page, "powerBar", "Power bar", POWER, "Who has a thin power bar under the health.")
-    Dropdown(page, "aggro", "Attackers", ATTACKERS, "Enemies attacking a member: your target's target, and every "
-        .. "enemy nameplate's while nameplates show (V).")
+    Settings.CreateDropdown(page, copy, Choices(others), "Not the spot or Enable.")
+    Header(layout, "Frames")
+    Choose("show", "Show", SHOW)
+    Dropdown(page, "healthText", "Health text", HEALTH)
+    Dropdown(page, "powerBar", "Power bar", POWER)
+    Dropdown(page, "aggro", "Attackers", ATTACKERS)
     Header(layout, "Auras")
-    Switch("buffs", "Your heals over time", "Your heals over time and shields on each member, with their time.",
-        "buffMax", "How many show at most.")
-    local debuffs = Switch("debuffs", "Debuffs", "The debuffs on each member; +N counts the rest.",
-        "debuffMax", "How many show at most.")
-    Dropdown(page, "debuffKind", "Which debuffs", KINDS, "Which debuffs show.")
+    Switch("buffs", "Your HoTs", "buffMax")
+    local debuffs = Switch("debuffs", "Debuffs", "debuffMax")
+    Dropdown(page, "debuffKind", "Debuff filter", KINDS)
         :SetParentInitializer(debuffs, function() return set.debuffs end)
-    Choose("also", "Also show", ALSO, "More on each member.")
+    Choose("also", "Extras", ALSO)
 
     local sub, rows = Settings.RegisterVerticalLayoutSubcategory(page, "Layout")
     Header(rows, "Size")
-    Slider(sub, "width", "Width", 40, 120, 1, "How wide each member is.")
-    Slider(sub, "height", "Height", 20, 60, 1, "How tall each member is.")
-    Slider(sub, "scale", "Scale", 0.5, 2, 0.05, "How large the whole grid is.")
-    Slider(sub, "gap", "Gap", 0, 20, 1, "The space between members and between groups.")
-    Slider(sub, "columns", "Groups per row", 1, 8, 1, "How many groups side by side; the rest go in a row below.")
-    Header(rows, "Text and icons")
-    Slider(sub, "textSize", "Text size", 7, 16, 1, "The name; the health text under it is one size smaller.")
-    Slider(sub, "buffIcon", "Heals over time size", 6, 16, 1, "The icons of your heals over time.")
-    Dropdown(sub, "buffSpot", "Their corner", CORNERS, "Where your heals over time start.")
-    Slider(sub, "debuffSize", "Debuff size", 8, 18, 1, "The debuff icons and the big defensive.")
-    Dropdown(sub, "debuffSpot", "Their corner", CORNERS, "Where the debuffs start.")
+    Slider(sub, "width", "Width", 40, 120, 1)
+    Slider(sub, "height", "Height", 20, 60, 1)
+    Slider(sub, "scale", "Scale", 0.5, 2, 0.05)
+    Slider(sub, "gap", "Gap", 0, 20, 1)
+    Slider(sub, "columns", "Groups per row", 1, 8, 1)
+    Slider(sub, "textSize", "Text size", 7, 16, 1)
+    Header(rows, "Icons")
+    Slider(sub, "buffIcon", "HoT size", 6, 16, 1)
+    Dropdown(sub, "buffSpot", "HoT corner", CORNERS)
+    Slider(sub, "debuffSize", "Debuff size", 8, 18, 1)
+    Dropdown(sub, "debuffSpot", "Debuff corner", CORNERS)
     Preview(rows)
 end
 
 SettingsRegistrar:AddRegistrant(function()
     category = Settings.RegisterVerticalLayoutCategory("RaidFrames")
     for _, row in ipairs({
-        { "enabled", "Use the grid", "One grid for party and raid, in place of the party frames and the game's "
-            .. "group frames. Each place has its own page below." },
-        { "minimap", "Minimap button", "A button on the minimap: click it for the grid, this place's preview and a "
-            .. "ready check; right-click it for these pages." },
+        { "enabled", "Enable" },
+        { "minimap", "Minimap button" },
     }) do
         local setting = Settings.RegisterAddOnSetting(category, "RaidFrames_" .. row[1], row[1], db,
             Settings.VarType.Boolean, row[2], R.DEFAULTS[row[1]])

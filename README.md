@@ -7,7 +7,7 @@ party frames and the game's own group frames, set up for each place you play.
 
 - **A setup per place:** Party, Raid, Battlegrounds (Warsong Gulch, Arathi
   Basin, Thorn Gorge), Alterac Valley and Arenas each have their own settings,
-  sizes and spot on screen, and **Use the grid here** turns the grid off in
+  sizes and spot on screen, and **Enable** turns the grid off in
   one place alone (say, Alterac Valley). The grid switches as you enter a
   place, and **Copy from** gives one place another's settings.
 - **Click:** left-click targets (or casts the spell on your cursor), right-click
