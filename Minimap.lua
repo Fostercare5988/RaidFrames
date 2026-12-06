@@ -22,7 +22,7 @@ local function Drag()
     Place()
 end
 
--- The menu (API.md, Menus and dropdowns). The grid's switch goes through the page's
+-- The menu (XMLUtil.md, Menus and dropdowns). The grid's switch goes through the page's
 -- setting; a preview is the page's button, pressed again to end it.
 local function Enabled() return db.enabled end
 local function Previewing(kind) return R.Previewing() == kind end

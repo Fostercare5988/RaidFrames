@@ -1,5 +1,5 @@
 -- RaidFrames: one grid for party and raid.
--- Doc headings are ClassicAPI's docs/API.md; "FrameXML" is the client's own code.
+-- Doc headings are ClassicAPI's docs/api; "FrameXML" is the client's own code.
 if not CLASSIC_API_VERSION then error("RaidFrames needs ClassicAPI.", 0) end
 if not GetNampowerVersion then error("RaidFrames needs NamPower.", 0) end
 
