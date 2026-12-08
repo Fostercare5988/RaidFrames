@@ -10,28 +10,36 @@ local _, R = ...
 local PATH = "Interface\\FrameXML\\LFT\\images\\readycheck-" -- the client's own (Turtle_GroupUI.lua 207)
 local READY, NOT, WAIT = PATH .. "ready", PATH .. "notready", PATH .. "waiting"
 local frame = CreateFrame("Frame")
-local answers, asking, check, asker = {}, false, 0, nil -- name -> mark; a check runs; its number; who asked
+local ASK, SHOW = 30, 5 -- seconds: the popup's wait; the marks after the end
+local answers, asking, asker = {}, false, nil -- name -> mark; a check runs; who asked
+-- When the check in hand gives up, and when its marks go. A timer that comes before
+-- the time here belongs to an earlier check and does nothing (no closure per check);
+-- a late one, after a loading screen, still counts.
+local ends, clears = 0, 0
 
 function R.Answer(name) return name and answers[name] end
 
 local function Draw(b) R.Ready(b, R.Answer(b.name)) end
 
-local function Hide(n)
-    if n ~= check then return end
+local function Due(at) return GetTime() >= at - 0.1 end
+
+local function Hide()
+    if asking or not Due(clears) then return end
     table.wipe(answers)
     R.EachMember(Draw)
 end
 
-local function Finish(n)
-    if n ~= check or not asking then return end
+local function Finish()
     asking = false
     frame:UnregisterEvent("CHAT_MSG_ADDON")
     for name, mark in pairs(answers) do
         if mark == WAIT then answers[name] = NOT end
     end
     R.EachMember(Draw)
-    C_Timer.After(5, function() Hide(n) end)
+    clears = GetTime() + SHOW
+    C_Timer.After(SHOW, Hide)
 end
+local function GiveUp() if asking and Due(ends) then Finish() end end
 
 local function Ask(b)
     if not b.name then return end
@@ -45,12 +53,12 @@ end
 -- `who`: your name when you asked; nil for the leader's check.
 local function Start(who)
     if asking then return end
-    check, asking, asker = check + 1, true, who
-    local n = check
+    asking, asker = true, who
     table.wipe(answers)
     R.EachMember(Ask)
     frame:RegisterEvent("CHAT_MSG_ADDON")
-    C_Timer.After(30, function() Finish(n) end)
+    ends = GetTime() + ASK
+    C_Timer.After(ASK, GiveUp)
 end
 
 local function Answer(name, mark)
@@ -60,7 +68,7 @@ local function Answer(name, mark)
     for _, m in pairs(answers) do
         if m == WAIT then return end
     end
-    Finish(check)
+    Finish()
 end
 
 frame:SetScript("OnEvent", function(_, e, prefix, message)
@@ -79,6 +87,6 @@ hooksecurefunc("ConfirmReadyCheck", function(ready) Answer(UnitName("player"), r
 function R.ReadyListen(on)
     if on then return frame:RegisterEvent("READY_CHECK") end
     frame:UnregisterAllEvents()
-    check, asking = check + 1, false
+    asking, clears = false, 0
     table.wipe(answers)
 end

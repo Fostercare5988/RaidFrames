@@ -187,6 +187,7 @@ end
 -- the three single icons: crowd control, defensive, missing buff.
 function R.NewIcons(b)
     b.icons, b.buffs, b.debuffs, b.cc, b.def, b.kinds = {}, { n = 0 }, { n = 0 }, { n = 0 }, { n = 0 }, {}
+    b.missing = { stacks = 1, duration = 0, expires = 0 } -- the missing buff's record; icon nil: none
     b.hot = b.health:CreateTexture(nil, "OVERLAY")
     b.hot:SetWidth(7); b.hot:SetHeight(7)
     b.hot:SetPoint("BOTTOMLEFT", b.health, "BOTTOMLEFT", INSET, INSET)
@@ -257,7 +258,7 @@ end
 -- show), crowd control in the centre.
 function R.Place(b)
     local s = R.here
-    local hot, miss = b.hotIcon, b.missing
+    local hot, miss = b.hotIcon, b.missing.icon and b.missing
     if hot and b.hotPath ~= hot then b.hotPath = hot; b.hot:SetTexture(hot) end
     if b.hotOn ~= (hot ~= nil) then b.hotOn = hot ~= nil; b.hot:SetShown(b.hotOn) end
     local hh = b.health:GetHeight()
@@ -265,7 +266,6 @@ function R.Place(b)
     local room = s.width - 2 * INSET
     taken.TOPLEFT, taken.TOPRIGHT, taken.BOTTOMLEFT, taken.BOTTOMRIGHT = 0, 0, hot and 8 or 0, 0
     if miss then
-        miss.icon = miss.path
         Show(b, b.missIcon, miss, 7, "BOTTOMLEFT", INSET + taken.BOTTOMLEFT, INSET)
         taken.BOTTOMLEFT = taken.BOTTOMLEFT + 8
     else
@@ -328,10 +328,13 @@ local function Held(b, d)
     return Update(b.buffs, d) or Update(b.debuffs, d) or Update(b.cc, d) or Update(b.def, d)
 end
 -- Whether the place would show an aura it does not hold by that ID (one read
--- while the member was out of range, with none).
+-- while the member was out of range, with none): a debuff, a heal over time or
+-- (Long buffs) another buff of yours, a defensive.
 local function Wanted(s, d)
     if d.isHarmful then return s.debuffs or s.cc end
-    return d.sourceUnit == "player" and (s.buffs or s.long) or s.defensives and Info(d.spellId).defensive
+    local t = Info(d.spellId)
+    if t.defensive then return s.defensives end
+    return d.sourceUnit == "player" and (t.heal and s.buffs or s.long and not t.heal)
 end
 local function Read(b)
     R.Auras(b)
@@ -367,18 +370,13 @@ local function Mark(b)
             if kind ~= "n" and n * 2 >= count.n and not b.kinds[kind] and (not found or kind < found) then found = kind end
         end
     end
-    local path = found and icons[found] or nil
-    if (b.missing and b.missing.path) == path then return end
-    if path then
-        b.missing = b.missing or { stacks = 1, duration = 0, expires = 0 }
-        b.missing.path = path
-    else
-        b.missing = nil
-    end
+    local icon = found and icons[found] or nil
+    if b.missing.icon == icon then return end
+    b.missing.icon = icon
     R.Place(b)
 end
 local function Clean(b)
-    if b.missing then b.missing = nil; R.Place(b) end
+    if b.missing.icon then b.missing.icon = nil; R.Place(b) end
 end
 function R.Missing()
     pending, dirty = nil, nil
@@ -415,7 +413,7 @@ function R.SampleAuras(b, m)
     Sample(b.def, s.defensives and m == 1 and 1 or 0, nil, 4)
     Sample(b.cc, s.cc and m == 2 and 1 or 0, "Magic", 5)
     b.hotIcon = s.hots and m == 3 and SAMPLES[3] or nil
-    b.missing = s.missing and m == 5 and { path = SAMPLES[6], stacks = 1, duration = 0, expires = 0 } or nil
+    b.missing.icon = s.missing and m == 5 and SAMPLES[6] or nil
     R.Dispel(b, m == 2 and "Magic" or nil)
     R.Place(b)
 end

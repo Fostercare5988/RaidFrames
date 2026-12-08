@@ -13,7 +13,10 @@ R.EDGE = 2 -- the dispel border's width; the icons keep inside it
 -- Health states other than a number.
 local OFF, GHOST, DEAD, RES = -1, -2, -3, -4
 local NUMBERS = {} -- the attackers' count as text, made once
-for i = 1, 41 do NUMBERS[i] = tostring(i) end
+for i = 1, 151 do NUMBERS[i] = tostring(i) end
+-- The health texts, each made the first time it shows and kept: a member's health
+-- changes many times a second, and a new string each time is garbage.
+local PERCENT, MISSING = {}, {}
 local STATES = { [OFF] = "|cff888888Off|r", [GHOST] = "|cffaaaaaaGhost|r", [DEAD] = "|cffff2020Dead|r",
     [RES] = "|cff40ff40Res|r" }
 
@@ -159,8 +162,14 @@ local function HealthText(b, key)
     local text = STATES[key]
     if not text then
         if key <= 0 then text = ""
-        elseif R.here.healthText == "PERCENT" then text = key .. "%"
-        else text = "-" .. AbbreviateNumbers(key) end
+        elseif R.here.healthText == "PERCENT" then
+            text = PERCENT[key]
+            if not text then text = key .. "%"; PERCENT[key] = text end
+        else
+            local short = AbbreviateNumbers(key) -- "1.2K": many numbers, few texts
+            text = MISSING[short]
+            if not text then text = "-" .. short; MISSING[short] = text end
+        end
     end
     Text(b.hp, text)
 end
@@ -233,15 +242,19 @@ end
 
 function R.Mark(b, index)
     if not R.here.marks then index = nil end
+    if b.markIndex == index then return end
+    b.markIndex = index
     if index then SetRaidTargetIconTexture(b.mark, index) end
-    b.mark:SetShown(index and true or false)
+    b.mark:SetShown(index ~= nil)
 end
 
 -- rank: 2 the leader, 1 an assistant.
 function R.Crown(b, rank)
-    if not R.here.crown then rank = nil end
-    if CROWNS[rank] then b.crown:SetTexture(CROWNS[rank]) end
-    b.crown:SetShown(CROWNS[rank] and true or false)
+    local path = R.here.crown and CROWNS[rank] or nil
+    if b.crownPath == path then return end
+    b.crownPath = path
+    if path then b.crown:SetTexture(path) end
+    b.crown:SetShown(path ~= nil)
 end
 
 -- The ready check's mark (ReadyCheck.lua): a texture path, or nil.

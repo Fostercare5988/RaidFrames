@@ -15,7 +15,7 @@ local frame = CreateFrame("Frame")
 local casts = {}    -- caster GUID -> { target, spell, amount, ends } while a heal is cast (records reused)
 local incoming = {} -- target GUID -> the heals on their way
 local spells = {}   -- spell -> what its own numbers heal (0: no heal), asked once
-local learned = {}  -- spell -> caster GUID -> what it healed last without a crit
+local learned = {}  -- spell -> caster GUID -> what it healed a member last without a crit
 local sweep, me     -- a sweep for casts with no end is set; your GUID
 
 -- The heal effects' middle value: base points, dice and half the random range.
@@ -79,7 +79,9 @@ frame:SetScript("OnEvent", function(_, e, a1, a2, a3, a4, a5, a6)
     if e == "SPELL_START_SELF" or e == "SPELL_START_OTHER" then
         Start(a3, a4, a2, a6) -- itemId, spellId, caster, target, castFlags, castTime
     elseif e == "SPELL_HEAL_BY_SELF" or e == "SPELL_HEAL_BY_OTHER" then
-        if a5 == 0 and a6 == 0 then -- target, caster, spellId, amount, critical, periodic
+        -- target, caster, spellId, amount, critical, periodic. Only heals on a member:
+        -- an enemy healer's numbers would fill the table all battleground for nothing.
+        if a5 == 0 and a6 == 0 and R.Member(a1) then
             if not learned[a3] then learned[a3] = {} end -- vanillaforge-ignore: D2 (once per spell)
             learned[a3][a2] = a4
         end

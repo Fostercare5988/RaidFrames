@@ -12,14 +12,14 @@ local UNIT_EVENTS = { "UNIT_HEALTH", "UNIT_MAXHEALTH", "UNIT_POWER_UPDATE", "UNI
 local GROUP_EVENTS = { "PARTY_LEADER_CHANGED", "RAID_TARGET_UPDATE", "PLAYER_TARGET_CHANGED" }
 -- Aggro: the enemies in view are your target and every nameplate; their targets
 -- are "<token>target" (### Unit tokens (nameplateN): the tokens chain), and
--- UNIT_TARGET says when one changes (### UNIT_TARGET event).
+-- UNIT_TARGET says when one changes (### UNIT_TARGET event). A plate's slot runs
+-- to 150 (### frame:RegisterUnitEvent), as Nameplates reads them.
 local ENEMIES, TARGET_OF = { "target" }, { target = "targettarget" }
-for i = 1, 40 do
+for i = 1, 150 do
     ENEMIES[i + 1] = "nameplate" .. i
     TARGET_OF[ENEMIES[i + 1]] = ENEMIES[i + 1] .. "target"
 end
 local AGGRO_EVENTS = { "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED" }
-local COMBAT_EVENTS = { "PLAYER_REGEN_DISABLED", "PLAYER_REGEN_ENABLED" }
 
 local grid = CreateFrame("Frame", "RaidFramesMain", UIParent)
 grid:SetMovable(true)
@@ -37,14 +37,18 @@ handle:EnableMouse(true)
 handle:Hide()
 
 local buttons, count = {}, {} -- buttons[g][m]; members per group in this pass
-local units, byUnit, byGUID = {}, {}, {} -- the shown members' tokens; token -> button; GUID -> button
+-- The shown members' tokens in order; token -> button; GUID -> button. A pass changes
+-- only the entries whose member moved, and a new place draws each member again where
+-- it is. 1.5.2 emptied the lookups and every button at each new place: its roster pass
+-- made 0.74 KB/s of garbage, 85% of all our addons' (/lag, 2026-12-08).
+local units, byUnit, byGUID = {}, {}, {}
 local aims, hits = {}, {} -- an enemy token -> the GUID it attacks; a GUID -> how many enemies attack it
 local preview, held, owned, pending, targeted -- preview: the place previewed; targeted: your target's button
 local zone -- the place the zone decides ("bg", "av" or "arena"), or nil: then the group decides
 -- What the last pass registered and laid out. A roster pass (many a second in
 -- a battleground) does both again only when they change; a page row and a new
--- place forget them.
-local listened, fitted, fittedAt
+-- place forget them, and draw every member again (redraw).
+local listened, heard, fitted, fittedAt, redraw
 
 -- Every button made so far, as fn(button, group, member).
 local function Each(fn)
@@ -72,8 +76,15 @@ local function Get(g, m)
     return buttons[g][m]
 end
 
+-- The button gives up its token and GUID, unless another button took them first.
+local function Unbind(b)
+    if b.unit and byUnit[b.unit] == b then byUnit[b.unit] = nil end
+    if b.guid and byGUID[b.guid] == b then byGUID[b.guid] = nil end
+end
+
 local function Clear(b)
     if not b.unit and not b:IsShown() then return end
+    Unbind(b)
     b.unit, b.name, b.guid = nil, nil, nil
     b:SetAttribute("unit", nil)
     R.Target(b, false)
@@ -121,43 +132,51 @@ local function Calm()
     for _, b in pairs(byUnit) do R.Aggro(b, nil) end
 end
 
--- A member's button changes only when its member, name, rank or online state did.
+-- A member's button changes only when its member, name, rank or online state did,
+-- or the pass draws every member again. Each token is given out once a pass, so a
+-- button that keeps its token and GUID is still the one the lookups name.
 local function Assign(g, unit, name, class, rank, online)
     local m = count[g] + 1
     if m > 5 then return end
     count[g] = m
     local b = Get(g, m)
     local guid = UnitGUID(unit)
-    units[#units + 1], byUnit[unit] = unit, b
-    if guid then byGUID[guid] = b end
-    if b.unit == unit and b.name == name and b.rank == rank and b.online == online and b.guid == guid
-        and b:IsShown() then return end
+    units[#units + 1] = unit
+    if b.unit ~= unit or b.guid ~= guid then
+        Unbind(b)
+        byUnit[unit] = b
+        if guid then byGUID[guid] = b end
+    elseif not redraw and b.name == name and b.rank == rank and b.online == online and b:IsShown() then
+        return
+    end
     b.unit, b.name, b.class, b.rank, b.online, b.guid = unit, name, class, rank, online, guid
     b:SetAttribute("unit", unit)
     b:Show()
     R.Refresh(b, Attacked(b))
 end
 
--- Unit events for exactly the shown members; the group's own events, the
--- enemies' targets while the place shows attackers, and combat's start and end
--- while it shows missing buffs, only in a group. `key` names
--- the set of tokens: the raid's are raid1 to raidN, the party's player and
--- party1 to partyN.
+-- Unit events for exactly the shown members. `key` names the set of tokens: the
+-- raid's are raid1 to raidN, the party's player and party1 to partyN. Only in a
+-- group, and asked again only when that changes: the group's own events, heals
+-- and the ready check, the enemies' targets while the place shows attackers, and
+-- combat while it shows missing buffs (### PLAYER_IN_COMBAT_CHANGED event).
 local function Listen(key)
-    if key == listened then return end
-    listened = key
     local on = #units > 0
-    for _, e in ipairs(UNIT_EVENTS) do
-        if on then grid:RegisterUnitEvent(e, unpack(units)) else grid:UnregisterEvent(e) end
+    if key ~= listened then
+        listened = key
+        for _, e in ipairs(UNIT_EVENTS) do
+            if on then grid:RegisterUnitEvent(e, unpack(units)) else grid:UnregisterEvent(e) end
+        end
     end
+    if on == heard then return end
+    heard = on
     for _, e in ipairs(GROUP_EVENTS) do
         if on then grid:RegisterEvent(e) else grid:UnregisterEvent(e) end
     end
     R.HealsListen(on)
     R.ReadyListen(on)
-    for _, e in ipairs(COMBAT_EVENTS) do
-        if on and R.here.missing then grid:RegisterEvent(e) else grid:UnregisterEvent(e) end
-    end
+    if on and R.here.missing then grid:RegisterEvent("PLAYER_IN_COMBAT_CHANGED")
+    else grid:UnregisterEvent("PLAYER_IN_COMBAT_CHANGED") end
     local aggro = on and R.here.aggro ~= "OFF"
     for _, e in ipairs(AGGRO_EVENTS) do
         if aggro then grid:RegisterEvent(e) else grid:UnregisterEvent(e) end
@@ -235,14 +254,11 @@ local function Roster()
     local key = zone or raid > 0 and "raid" or "party"
     if key ~= R.place then
         R.Use(key)
-        listened, fitted = nil, nil
+        listened, heard, fitted, redraw = nil, nil, nil, true
         Each(Reshape)
-        Each(Clear)
     end
     for g = 1, 8 do count[g] = 0 end
-    table.wipe(units)
-    table.wipe(byUnit)
-    table.wipe(byGUID)
+    table.wipe(units) -- a list: its slots stay
     -- The place's Use the grid here off: no member, so no button, event or grid.
     if not R.here.grid then
     elseif raid > 0 then
@@ -257,6 +273,7 @@ local function Roster()
             Assign(1, unit, UnitName(unit), nil, UnitIsPartyLeader(unit) and 2 or 0, UnitIsConnected(unit) and true or false)
         end
     end
+    redraw = nil
     for g, list in pairs(buttons) do
         for m, b in pairs(list) do if m > count[g] then Clear(b) end end
     end
@@ -296,8 +313,8 @@ grid:SetScript("OnEvent", function(_, e, unit, a2)
     elseif e == "PLAYER_TARGET_CHANGED" then
         Target()
         if R.here.aggro ~= "OFF" then Aim("target") end
-    elseif e == "PLAYER_REGEN_DISABLED" or e == "PLAYER_REGEN_ENABLED" then
-        R.MissingSoon()
+    elseif e == "PLAYER_IN_COMBAT_CHANGED" then
+        R.Missing() -- UnitAffectingCombat already says the new state
     elseif e == "PLAYER_ENTERING_WORLD" or e == "ZONE_CHANGED_NEW_AREA" then
         Zone()
         Soon()
@@ -417,13 +434,11 @@ end
 function R.Preview(key)
     if preview == key then key = nil end
     preview = key
+    Each(Clear)
     table.wipe(units)
-    table.wipe(byUnit)
-    table.wipe(byGUID)
     ShowHandle()
     if not preview then
         grid:StopMovingOrSizing()
-        Each(Clear)
         fitted, R.place = nil, nil -- the next pass picks the place again
         return Roster()
     end
@@ -470,14 +485,12 @@ function R.apply.enabled()
         Zone()
         return Roster()
     end
-    preview, listened, fitted = nil, nil, nil
-    grid:UnregisterAllEvents()
+    preview, fitted = nil, nil
     Each(Clear)
     table.wipe(units)
-    table.wipe(byUnit)
-    table.wipe(byGUID)
-    table.wipe(aims)
-    table.wipe(hits)
+    Listen(0) -- heals and the ready check stop listening too
+    listened, heard = nil, nil
+    grid:UnregisterAllEvents()
     grid:Hide()
 end
 
@@ -486,10 +499,10 @@ end
 -- its last row (R.hold), then asks once.
 function R.Changed(key)
     if key ~= R.place or R.hold then return end
-    listened, fitted = nil, nil
+    listened, heard, fitted = nil, nil, nil
     Each(Reshape)
     if preview then return Samples() end
-    Each(Clear)
+    redraw = true
     Roster()
 end
 
