@@ -52,6 +52,7 @@ local function Stop(caster, spell)
 end
 
 -- Drops the casts whose end never came, then waits for the next one's time.
+local later -- Sweep's container, made once (Auras.lua R.MissingSoon)
 local function Sweep()
     sweep = nil
     local now, next = GetTime(), nil
@@ -60,8 +61,9 @@ local function Sweep()
             if c.ends <= now then Stop(caster) elseif not next or c.ends < next then next = c.ends end
         end
     end
-    if next then sweep = true; C_Timer.After(next - now, Sweep) end
+    if next then sweep = true; C_Timer.After(next - now, later) end
 end
+later = C_FunctionContainers.CreateCallback(Sweep)
 
 local function Start(caster, target, spell, castTime)
     Stop(caster) -- one cast at a time
@@ -72,7 +74,7 @@ local function Start(caster, target, spell, castTime)
     if not c then c = {}; casts[caster] = c end
     c.target, c.spell, c.amount, c.ends = target, spell, amount, GetTime() + castTime / 1000 + SLACK
     Add(target, amount)
-    if not sweep then sweep = true; C_Timer.After(c.ends - GetTime(), Sweep) end
+    if not sweep then sweep = true; C_Timer.After(c.ends - GetTime(), later) end
 end
 
 frame:SetScript("OnEvent", function(_, e, a1, a2, a3, a4, a5, a6)

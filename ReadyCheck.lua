@@ -28,6 +28,7 @@ local function Hide()
     table.wipe(answers)
     R.EachMember(Draw)
 end
+local hide = C_FunctionContainers.CreateCallback(Hide) -- made once (Auras.lua R.MissingSoon)
 
 local function Finish()
     asking = false
@@ -37,9 +38,9 @@ local function Finish()
     end
     R.EachMember(Draw)
     clears = GetTime() + SHOW
-    C_Timer.After(SHOW, Hide)
+    C_Timer.After(SHOW, hide)
 end
-local function GiveUp() if asking and Due(ends) then Finish() end end
+local giveUp = C_FunctionContainers.CreateCallback(function() if asking and Due(ends) then Finish() end end)
 
 local function Ask(b)
     if not b.name then return end
@@ -58,7 +59,7 @@ local function Start(who)
     R.EachMember(Ask)
     frame:RegisterEvent("CHAT_MSG_ADDON")
     ends = GetTime() + ASK
-    C_Timer.After(ASK, GiveUp)
+    C_Timer.After(ASK, giveUp)
 end
 
 local function Answer(name, mark)

@@ -292,8 +292,9 @@ local function Roster()
 end
 
 -- The leader and a loading screen have no roster event of their own: one pass, next frame.
+local roster = C_FunctionContainers.CreateCallback(Roster) -- made once, as R.MissingSoon's
 local function Soon()
-    if not pending then pending = true; C_Timer.After(0, Roster) end
+    if not pending then pending = true; C_Timer.After(0, roster) end
 end
 
 grid:SetScript("OnEvent", function(_, e, unit, a2)

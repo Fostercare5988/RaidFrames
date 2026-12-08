@@ -386,9 +386,11 @@ function R.Missing()
     R.EachMember(Tally)
     R.EachMember(Mark)
 end
-local Missing = R.Missing
+-- A container made once: a Lua function makes a new one per timer (garbage;
+-- ### C_FunctionContainers.CreateCallback).
+local missing = C_FunctionContainers.CreateCallback(R.Missing)
 function R.MissingSoon()
-    if not pending then pending = true; C_Timer.After(0, Missing) end
+    if not pending then pending = true; C_Timer.After(0, missing) end
 end
 
 -- The preview: your heals on the first two members, a defensive on the first, a
