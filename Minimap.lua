@@ -37,7 +37,7 @@ local function Menu(_, root)
         end
     end
     -- The client's ready check: a raid's leader and assistants only (stock 1.12).
-    if GetNumRaidMembers() > 0 and (IsRaidLeader() or IsRaidOfficer()) then
+    if IsInRaid() and (IsRaidLeader() or IsRaidOfficer()) then
         root:CreateButton("Ready check", DoReadyCheck)
     end
     root:CreateDivider()

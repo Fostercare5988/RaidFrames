@@ -80,7 +80,7 @@ frame:SetScript("OnEvent", function(_, e, prefix, message)
 end)
 
 hooksecurefunc("DoReadyCheck", function()
-    if GetNumRaidMembers() > 0 and (IsRaidLeader() or IsRaidOfficer()) then Start(UnitName("player")) end
+    if IsInRaid() and (IsRaidLeader() or IsRaidOfficer()) then Start(UnitName("player")) end
 end)
 hooksecurefunc("ConfirmReadyCheck", function(ready) Answer(UnitName("player"), ready and READY or NOT) end)
 

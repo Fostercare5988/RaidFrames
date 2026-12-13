@@ -266,7 +266,7 @@ local function Roster()
             local name, rank, group, _, _, class, _, online = GetRaidRosterInfo(i)
             Assign(group, RAID[i], name, class, rank, online and true or false)
         end
-    elseif GetNumPartyMembers() > 0 then
+    elseif IsInGroup() then -- a party: the raid is above
         Assign(1, "player", UnitName("player"), nil, UnitIsPartyLeader("player") and 2 or 0, true)
         for i = 1, GetNumPartyMembers() do
             local unit = PARTY[i]
