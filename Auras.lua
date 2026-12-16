@@ -12,16 +12,20 @@ local INSET = R.EDGE + 1 -- from the bar's edge: the icons keep clear of the dis
 local LONG = 300 -- seconds: a buff of yours this long or longer is a long buff (blessings last 5 minutes)
 
 -- What a spell's own effects say it is (### C_Spell.GetSpellEffectInfo; the aura codes:
--- vmangos SpellAuraDefines.h, the core NamPower's EVENTS.md links). Asked once per spell.
+-- vmangos SpellAuraDefines.h, the core NamPower's EVENTS.md links; the spells named here
+-- read in OctoWoW's Spell.dbc, 2026-12-16). Asked once per spell.
 --   heal: a heal over time or an absorb shield (8 SPELL_AURA_PERIODIC_HEAL, 69 SCHOOL_ABSORB)
---   defensive: an immunity or less damage taken (39 SCHOOL_IMMUNITY, 40 DAMAGE_IMMUNITY,
---     87 MOD_DAMAGE_PERCENT_TAKEN below zero), not a passive (stances, talents)
---   slow: a speed cut (33 MOD_DECREASE_SPEED) and no other aura: the CROWD_CONTROL
---     filter counts slows, which stay among the small debuffs
+--   defensive: an immunity (39 SCHOOL_IMMUNITY, 40 DAMAGE_IMMUNITY) or a fifth less damage
+--     taken or better (87 MOD_DAMAGE_PERCENT_TAKEN: Shield Wall -75, Bulwark of the
+--     Righteous -30; Shadowform's -15 and Dampen Magic's -3 are not), not a passive
+--   control: it possesses, confuses, charms, frightens, stuns, pacifies, roots, silences or
+--     disarms. ClassicAPI's CROWD_CONTROL filter counts these (src/spell/CrowdControl.cpp)
+--     and every slow (33), which stays among the small debuffs: Chilled, Mind Flay
 --   kind: the first effect's aura and value, so ranks and group forms of one buff
 --     (Fortitude and Prayer of Fortitude) count as one missing buff
 --   self: a buff you can cast only on yourself (### C_Spell.IsSelfBuff)
--- UNVERIFIED: codes 39, 40, 87 and 33 in game (8 and 69 since 1.1.0).
+local CONTROL = { [2] = true, [5] = true, [6] = true, [7] = true, [12] = true, [25] = true, [26] = true,
+    [27] = true, [60] = true, [67] = true }
 local info = {}
 local function Info(id)
     local t = info[id or 0]
@@ -30,14 +34,12 @@ local function Info(id)
     info[id or 0] = t
     local fx = id and C_Spell.GetSpellEffectInfo(id)
     if not fx then return t end
-    local slow, other = false, false
     for i = 1, 3 do
         local code, value = fx[i].auraName, fx[i].basePoints + fx[i].baseDice
         if code == 8 or code == 69 then t.heal = true end
-        if code == 39 or code == 40 or code == 87 and value < 0 then t.defensive = true end
-        if code == 33 then slow = true elseif code ~= 0 then other = true end
+        if code == 39 or code == 40 or code == 87 and value <= -20 then t.defensive = true end
+        if CONTROL[code] then t.control = true end
     end
-    t.slow = slow and not other
     if fx[1].auraName ~= 0 then t.kind = fx[1].auraName * 10000 + fx[1].miscValue end
     if t.defensive and C_Spell.IsSpellPassive(id) then t.defensive = nil end
     t.self = C_Spell.IsSelfBuff(id) and true or nil
@@ -137,7 +139,7 @@ local function ReadDebuffs(b, s)
         for i = 1, count do
             local _, icon, stacks, dispel, duration, expires, _, _, _, id, _, _, _, _, _, instance =
                 C_UnitAuras.UnitAuraBySlot(unit, slots[i])
-            if icon and not Info(id).slow then
+            if icon and Info(id).control then
                 Keep(b.cc, 1, icon, stacks, dispel, duration, expires, id, instance)
                 b.cc.n, skip = 1, slots[i]
                 break
