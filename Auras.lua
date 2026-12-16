@@ -22,7 +22,8 @@ local LONG = 300 -- seconds: a buff of yours this long or longer is a long buff 
 --     disarms. ClassicAPI's CROWD_CONTROL filter counts these (src/spell/CrowdControl.cpp)
 --     and every slow (33), which stays among the small debuffs: Chilled, Mind Flay
 --   kind: the first effect's aura and value, so ranks and group forms of one buff
---     (Fortitude and Prayer of Fortitude) count as one missing buff
+--     (Fortitude and Prayer of Fortitude) count as one missing buff; a paladin's
+--     blessings are all one, since a member holds only one of yours
 --   self: a buff you can cast only on yourself (### C_Spell.IsSelfBuff)
 local CONTROL = { [2] = true, [5] = true, [6] = true, [7] = true, [12] = true, [25] = true, [26] = true,
     [27] = true, [60] = true, [67] = true }
@@ -41,6 +42,7 @@ local function Info(id)
         if CONTROL[code] then t.control = true end
     end
     if fx[1].auraName ~= 0 then t.kind = fx[1].auraName * 10000 + fx[1].miscValue end
+    if string.find(GetSpellInfo(id) or "", "Blessing of ", 1, true) then t.kind = 1 end
     if t.defensive and C_Spell.IsSpellPassive(id) then t.defensive = nil end
     t.self = C_Spell.IsSelfBuff(id) and true or nil
     return t
