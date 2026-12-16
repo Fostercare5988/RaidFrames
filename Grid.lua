@@ -341,7 +341,7 @@ end
 -- OnLoad runs again (PartyFrameTemplates.xml 166-172, 411-421).
 local PARTS = { "", "HealthBar", "ManaBar", "PetFrame", "PetFrameHealthBar" }
 local function PartyFrames(on)
-    local old = this
+    local old = this -- vanillaforge-ignore: this-global (the stock OnLoads read it)
     for i = 1, MAX_PARTY_MEMBERS do
         local p = "PartyMemberFrame" .. i
         if on then
@@ -383,7 +383,7 @@ local function Members(on)
         elseif pet and frame then
             frame:RegisterEvent("UNIT_HEALTH") -- vanillaforge-ignore: unfiltered-unit-events (the stock pet frame's own, given back)
         elseif frame then
-            local old = this
+            local old = this -- vanillaforge-ignore: this-global (the stock OnLoads read it)
             this = frame
             GroupMemberFrame_OnLoad()
             this = old

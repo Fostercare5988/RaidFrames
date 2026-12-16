@@ -64,10 +64,10 @@ end
 -- The unit attributes make a click target the member (or cast the spell on the
 -- cursor on it), a right-click open its menu, and hovering it the mouseover
 -- (Frame section, "Click actions"). This only shows the tooltip.
-local function Enter()
-    if not this.unit then return end
-    GameTooltip_SetDefaultAnchor(GameTooltip, this)
-    GameTooltip:SetUnit(this.unit)
+local function Enter(self)
+    if not self.unit then return end
+    GameTooltip_SetDefaultAnchor(GameTooltip, self)
+    GameTooltip:SetUnit(self.unit)
     GameTooltip:Show()
 end
 local function Leave() GameTooltip:Hide() end
