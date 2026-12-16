@@ -43,6 +43,7 @@ local buttons, count = {}, {} -- buttons[g][m]; members per group in this pass
 -- made 0.74 KB/s of garbage, 85% of all our addons' (/lag, 2026-12-08).
 local units, byUnit, byGUID = {}, {}, {}
 local aims, hits = {}, {} -- an enemy token -> the GUID it attacks; a GUID -> how many enemies attack it
+local plated = {} -- the enemies with a nameplate up, by GUID: your target counts by its plate then
 local preview, held, owned, pending, targeted -- preview: the place previewed; targeted: your target's button
 local zone -- the place the zone decides ("bg", "av" or "arena"), or nil: then the group decides
 -- What the last pass registered and laid out. A roster pass (many a second in
@@ -109,10 +110,13 @@ end
 local function Attacked(b) return b.guid ~= nil and hits[b.guid] or nil end
 
 -- What enemy `token` attacks now: its target, while you can attack it. `gone`:
--- its nameplate is leaving (the token still names it during the event).
+-- its nameplate is leaving (the token still names it during the event). Your target
+-- with a nameplate up is one enemy, not two: its plate counts.
 local function Aim(token, gone)
     local old, new = aims[token], nil
-    if not gone and UnitCanAttack("player", token) then new = UnitGUID(TARGET_OF[token]) end
+    if not gone and UnitCanAttack("player", token) and not (token == "target" and plated[UnitGUID(token)]) then
+        new = UnitGUID(TARGET_OF[token])
+    end
     if old == new then return end
     aims[token] = new
     if old then
@@ -126,9 +130,18 @@ local function Aim(token, gone)
     end
 end
 
+-- A nameplate comes or goes: its enemy, and your target if it is the same one.
+local function Plate(token, up)
+    local guid = UnitGUID(token)
+    if guid then plated[guid] = up end
+    Aim(token, not up)
+    if guid and guid == UnitGUID("target") then Aim("target") end
+end
+
 local function Calm()
     table.wipe(aims)
     table.wipe(hits)
+    table.wipe(plated)
     for _, b in pairs(byUnit) do R.Aggro(b, nil) end
 end
 
@@ -186,7 +199,9 @@ local function Listen(key)
         return Calm()
     end
     grid:RegisterUnitEvent("UNIT_TARGET", unpack(ENEMIES))
-    for i = 1, #ENEMIES do Aim(ENEMIES[i]) end
+    table.wipe(plated)
+    for i = 2, #ENEMIES do Plate(ENEMIES[i], true) end
+    Aim("target")
 end
 
 -- 1.4 left the grid's spot to the client (layout-cache.txt), which puts it back
@@ -307,10 +322,12 @@ grid:SetScript("OnEvent", function(_, e, unit, a2)
         elseif e == "UNIT_CONNECTION" then R.Health(b); R.Range(b, UnitInRange(unit))
         elseif e == "UNIT_DISPLAYPOWER" then R.Power(b)
         else R.Power(b, a2) end
-    elseif e == "UNIT_TARGET" or e == "NAME_PLATE_UNIT_ADDED" then
+    elseif e == "UNIT_TARGET" then
         Aim(unit)
+    elseif e == "NAME_PLATE_UNIT_ADDED" then
+        Plate(unit, true)
     elseif e == "NAME_PLATE_UNIT_REMOVED" then
-        Aim(unit, true)
+        Plate(unit, nil)
     elseif e == "PLAYER_TARGET_CHANGED" then
         Target()
         if R.here.aggro ~= "OFF" then Aim("target") end
@@ -322,9 +339,9 @@ grid:SetScript("OnEvent", function(_, e, unit, a2)
     elseif e == "RAID_TARGET_UPDATE" then
         for token, member in pairs(byUnit) do R.Mark(member, GetRaidTargetIndex(token)) end
     elseif e == "GROUP_ROSTER_UPDATE" then
-        Roster() -- once in each frame the members changed (### GROUP_ROSTER_UPDATE event)
-        -- UNVERIFIED: that it also fires for a subgroup move and a promotion, as
-        -- RAID_ROSTER_UPDATE did (the doc says "members changed"): test in game
+        -- Once in each frame with a roster event of the client's, a subgroup move and a
+        -- promotion too (CLASSICAPI_MASTER_REFERENCE, "What catches people out").
+        Roster()
     else
         Soon()
     end
