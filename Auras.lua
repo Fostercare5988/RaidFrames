@@ -95,7 +95,7 @@ local function ReadBuffs(b, s)
                 if source == "player" and t.heal and s.buffs then
                     n = n + 1
                     Keep(list, n, icon, stacks, dispel, duration, expires, id, instance)
-                elseif t.heal and not hot and s.hots then
+                elseif t.heal and source ~= "player" and not hot and s.hots then
                     hot = icon
                 end
                 if t.defensive and b.def.n == 0 and s.defensives then
