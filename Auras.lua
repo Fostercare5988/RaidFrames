@@ -175,7 +175,10 @@ local function NewIcon(b)
     icon.cd:SetAllPoints(icon.tex)
     icon.cd:SetReverse(true)
     icon.cd:SetDrawBling(false)
-    icon.count = icon:CreateFontString(nil, "OVERLAY")
+    local over = CreateFrame("Frame", nil, icon) -- the stacks, above the sweep that darkens the icon
+    over:SetAllPoints(icon)
+    over:SetFrameLevel(icon.cd:GetFrameLevel() + 1)
+    icon.count = over:CreateFontString(nil, "OVERLAY")
     icon.count:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 1, 0)
     icon:Hide()
     return icon
