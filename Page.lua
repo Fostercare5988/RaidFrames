@@ -13,8 +13,6 @@ local HEALTH = { { "MISSING", "Missing" }, { "PERCENT", "Percent" }, { "NONE", "
 local POWER = { { "MANA", "Mana" }, { "ALL", "All" }, { "NONE", "None" } }
 local ATTACKERS = { { "STRIP", "Strip" }, { "COUNT", "Count" }, { "OFF", "None" } }
 local KINDS = { { "YOURS", "Yours" }, { "ANYONE", "Dispellable" }, { "ALL", "All" } }
-local CORNERS = { { "TOPLEFT", "Top left" }, { "TOPRIGHT", "Top right" }, { "BOTTOMLEFT", "Bottom left" },
-    { "BOTTOMRIGHT", "Bottom right" } }
 -- The switches each tick dropdown holds: { key, label }.
 local SHOW = {
     { "outline", "Target outline" }, { "predict", "Incoming heals" }, { "marks", "Raid marks" },
@@ -159,16 +157,14 @@ local function Page(place)
     local sub, rows = Settings.RegisterVerticalLayoutSubcategory(page, "Layout")
     Header(rows, "Size")
     Slider(sub, "width", "Width", 40, 120, 1)
-    Slider(sub, "height", "Height", 20, 60, 1)
+    Slider(sub, "height", "Height", 26, 60, 1) -- lower, the icons would not fit under the name
     Slider(sub, "scale", "Scale", 0.5, 2, 0.05)
     Slider(sub, "gap", "Gap", 0, 20, 1)
     Slider(sub, "columns", "Groups per row", 1, 8, 1)
     Slider(sub, "textSize", "Text size", 7, 16, 1)
     Header(rows, "Icons")
     Slider(sub, "buffIcon", "HoT size", 6, 16, 1)
-    Dropdown(sub, "buffSpot", "HoT corner", CORNERS)
     Slider(sub, "debuffSize", "Debuff size", 8, 18, 1)
-    Dropdown(sub, "debuffSpot", "Debuff corner", CORNERS)
     Preview(rows)
 end
 

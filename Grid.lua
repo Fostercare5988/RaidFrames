@@ -23,6 +23,7 @@ local AGGRO_EVENTS = { "NAME_PLATE_UNIT_ADDED", "NAME_PLATE_UNIT_REMOVED" }
 
 local grid = CreateFrame("Frame", "RaidFramesMain", UIParent)
 grid:SetMovable(true)
+grid:SetDontSavePosition(true) -- each place keeps its own spot (### frame:SetDontSavePosition)
 grid:SetClampedToScreen(true)
 grid:SetFrameStrata("LOW")
 grid:Hide()
@@ -60,10 +61,10 @@ end
 
 -- Groups side by side, the place's Groups per row in a row; the next groups in a row below.
 local function Spot(b, g, m)
-    local s = R.here
-    local column, row = (g - 1) % s.columns, math.floor((g - 1) / s.columns)
+    local p, columns = R.px, R.here.columns
+    local column, row = (g - 1) % columns, math.floor((g - 1) / columns)
     b:ClearAllPoints()
-    b:SetPoint("TOPLEFT", grid, "TOPLEFT", column * (s.width + s.gap), -(row * 5 + m - 1) * (s.height + s.gap))
+    b:SetPoint("TOPLEFT", grid, "TOPLEFT", column * (p.width + p.gap), -(row * 5 + m - 1) * (p.height + p.gap))
 end
 -- A button laid out again by the place's sizes, as Each calls it.
 local function Reshape(b, g, m) R.Size(b); Spot(b, g, m) end
@@ -204,41 +205,35 @@ local function Listen(key)
     Aim("target")
 end
 
--- 1.4 left the grid's spot to the client (layout-cache.txt), which puts it back
--- after the first PLAYER_ENTERING_WORLD of a login (KNOWN_PATTERNS KP-66). That spot
--- becomes the spot of every place that has none; from then on the client keeps none.
-local function Seed()
-    if not grid:IsUserPlaced() then return end
-    local left, top = grid:GetLeft(), grid:GetTop()
-    if not left then return end
-    local scale = grid:GetScale()
-    for _, place in ipairs(R.PLACES) do
-        local t = db.places[place.key]
-        t.at = t.at or { left * scale, top * scale }
+-- The grid at the place's own spot (its top left, in UIParent's units from the bottom
+-- left), or at the first one until it is dragged there; on a whole pixel, so every edge
+-- is sharp.
+local function Stand()
+    local one, at = R.px.one, R.here.at
+    fittedAt = at
+    grid:ClearAllPoints()
+    if at then
+        grid:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", math.floor(at[1] / one + 0.5), math.floor(at[2] / one + 0.5))
+    else
+        grid:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 20, -180)
     end
-    grid:SetUserPlaced(false)
-    grid:SetDontSavePosition(true) -- ### frame:SetDontSavePosition
-    fitted = nil
+end
+local function Fit(columns, rows)
+    local p = R.px
+    if fitted == columns * 100 + rows and fittedAt == R.here.at then return end
+    fitted = columns * 100 + rows
+    Stand()
+    grid:SetWidth(math.max(1, columns * (p.width + p.gap) - p.gap))
+    grid:SetHeight(math.max(1, rows * (p.height + p.gap) - p.gap))
 end
 
--- The holder's size and scale, at the place's own spot (its top left, from UIParent's
--- bottom left), or the first spot until the grid is dragged there. While the client
--- still holds 1.4's spot, the spot is the client's until Seed takes it.
-local function Fit(columns, rows)
-    if fitted == columns * 100 + rows and fittedAt == R.here.at then return end
-    fitted, fittedAt = columns * 100 + rows, R.here.at
-    local s, at = R.here, R.here.at
-    grid:SetScale(s.scale)
-    if not grid:IsUserPlaced() then
-        grid:ClearAllPoints()
-        if at then
-            grid:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", at[1] / s.scale, at[2] / s.scale)
-        else
-            grid:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 20, -180)
-        end
-    end
-    grid:SetWidth(math.max(1, columns * (s.width + s.gap) - s.gap))
-    grid:SetHeight(math.max(1, rows * (s.height + s.gap) - s.gap))
+-- Place `key`'s settings take over: the grid's scale first, which makes its units screen
+-- pixels (R.Use) and by which the names are measured, then every button's size and spot.
+local function Adopt(key)
+    R.Use(key)
+    grid:SetScale(R.px.one)
+    listened, heard, fitted = nil, nil, nil
+    Each(Reshape)
 end
 
 -- The place the zone decides: an arena by the game's flag or its name (OctoWoW's
@@ -268,9 +263,8 @@ local function Roster()
     -- The place: the zone's, else a raid or a party. A new one lays every button out again.
     local key = zone or raid > 0 and "raid" or "party"
     if key ~= R.place then
-        R.Use(key)
-        listened, heard, fitted, redraw = nil, nil, nil, true
-        Each(Reshape)
+        Adopt(key)
+        redraw = true
     end
     for g = 1, 8 do count[g] = 0 end
     table.wipe(units) -- a list: its slots stay
@@ -300,7 +294,6 @@ local function Roster()
     end
     Target()
     Listen(raid > 0 and #units or -#units)
-    Seed()
     Fit(math.min(last, per), rows)
     grid:SetShown(rows > 0)
     R.Missing()
@@ -320,7 +313,7 @@ grid:SetScript("OnEvent", function(_, e, unit, a2)
         elseif e == "UNIT_IN_RANGE_UPDATE" then R.Range(b, a2)
         elseif e == "UNIT_NAME_UPDATE" then R.Identity(b)
         elseif e == "UNIT_CONNECTION" then R.Health(b); R.Range(b, UnitInRange(unit))
-        elseif e == "UNIT_DISPLAYPOWER" then R.Power(b)
+        elseif e == "UNIT_DISPLAYPOWER" then R.Form(b)
         else R.Power(b, a2) end
     elseif e == "UNIT_TARGET" then
         Aim(unit)
@@ -342,6 +335,8 @@ grid:SetScript("OnEvent", function(_, e, unit, a2)
         -- Once in each frame with a roster event of the client's, a subgroup move and a
         -- promotion too (CLASSICAPI_MASTER_REFERENCE, "What catches people out").
         Roster()
+    elseif e == "UI_SCALE_CHANGED" then -- at each login and /reload too, after the addons load
+        R.Changed(R.place)
     else
         Soon()
     end
@@ -460,8 +455,7 @@ function R.Preview(key)
         fitted, R.place = nil, nil -- the next pass picks the place again
         return Roster()
     end
-    R.Use(preview)
-    Each(Reshape)
+    Adopt(preview)
     Listen(0)
     Samples()
 end
@@ -471,16 +465,13 @@ if SettingsPanel then SettingsPanel:HookScript("OnHide", function() if preview t
 -- A drag ends: the spot is the place's (the one in use, or the one previewed).
 local function Drop()
     grid:StopMovingOrSizing()
-    grid:SetUserPlaced(false)
-    grid:SetDontSavePosition(true)
     local left, top = grid:GetLeft(), grid:GetTop()
     if not left then return end
     local scale = grid:GetScale()
     R.here.at = { left * scale, top * scale }
-    fittedAt = R.here.at
+    Stand()
 end
--- Seed first: a drag before any roster pass must not lose 1.4's spot for the other places.
-handle:SetScript("OnMouseDown", function() Seed(); grid:StartMoving(); handle.moving = true end)
+handle:SetScript("OnMouseDown", function() grid:StartMoving(); handle.moving = true end)
 handle:SetScript("OnMouseUp", function() if handle.moving then handle.moving = nil; Drop() end end)
 handle:SetScript("OnEvent", function()
     -- The left and right reads: the merged IsShiftKeyDown lags this event.
@@ -500,7 +491,9 @@ function R.apply.enabled()
         grid:RegisterEvent("PLAYER_ENTERING_WORLD")
         grid:RegisterEvent("ZONE_CHANGED_NEW_AREA")
         grid:RegisterEvent("GROUP_ROSTER_UPDATE")
+        grid:RegisterEvent("UI_SCALE_CHANGED") -- a new window size too (### UI_SCALE_CHANGED event)
         Zone()
+        if not preview then R.place = nil end -- the pass picks it and lays every button out
         return Roster()
     end
     preview, fitted = nil, nil
@@ -512,13 +505,12 @@ function R.apply.enabled()
     grid:Hide()
 end
 
--- A row of place `key`'s pages changed. If that place is in use, each button is
--- laid out and drawn again and every member read anew; Copy from holds this until
--- its last row (R.hold), then asks once.
+-- A row of place `key`'s pages changed, or the screen's pixels did. If that place is in
+-- use, each button is laid out and drawn again and every member read anew; Copy from
+-- holds this until its last row (R.hold), then asks once.
 function R.Changed(key)
     if key ~= R.place or R.hold then return end
-    listened, heard, fitted = nil, nil, nil
-    Each(Reshape)
+    Adopt(key)
     if preview then return Samples() end
     redraw = true
     Roster()

@@ -20,7 +20,7 @@ local function Defaults(...)
         buffs = true, buffMax = 3, debuffs = true, debuffMax = 3, debuffKind = "ALL",
         cc = true, defensives = true, missing = true, long = false,
         width = 58, height = 35, scale = 1.05, gap = 3, columns = 8, textSize = 10,
-        buffIcon = 9, buffSpot = "TOPLEFT", debuffSize = 12, debuffSpot = "BOTTOMRIGHT" }
+        buffIcon = 9, debuffSize = 12 }
     for _, own in ipairs({ ... }) do
         for key, value in pairs(own) do d[key] = value end
     end
@@ -36,25 +36,8 @@ R.PLACES = {
     { key = "arena", name = "Arenas", groups = 1, defaults = Defaults({ missing = false }) },
 }
 
--- 1.4 kept one set of settings: at the first login of 1.5 every place starts from
--- it, so nothing the player set moves. Its aggro switch becomes the strip or none,
--- its two gaps one gap. How many icons show is each place's own from the start (the
--- design of 2026-12-06: two in battlegrounds); every character had 1.4's three.
-local OLD = { "healthText", "powerBar", "textSize", "width", "height", "scale", "buffIcon", "debuffSize",
-    "buffs", "debuffs", "dispel", "hots" }
-if db.places == nil and db.width ~= nil then
-    db.places = {}
-    for _, place in ipairs(R.PLACES) do
-        local t = {}
-        for _, key in ipairs(OLD) do t[key] = db[key] end
-        if type(db.aggro) == "boolean" then t.aggro = db.aggro and "STRIP" or "OFF" end
-        if db.gapX or db.gapY then t.gap = math.max(db.gapX or 0, db.gapY or 0) end
-        db.places[place.key] = t
-    end
-end
-
--- One sweep clears every saved key nothing owns (KNOWN_PATTERNS KP-64): 1.4's flat
--- keys go once they are copied. `keep`: the one table key the defaults do not name.
+-- One sweep clears every saved key nothing owns (KNOWN_PATTERNS KP-64). `keep`: the one
+-- table key the defaults do not name.
 local function Fill(t, defaults, keep)
     for key in pairs(t) do
         if defaults[key] == nil and key ~= keep then t[key] = nil end
@@ -78,8 +61,23 @@ for _, place in ipairs(R.PLACES) do
 end
 
 -- The settings in use: the place you are in, or the one being previewed (Grid.lua picks).
-R.place, R.here = "party", db.places.party
-function R.Use(key) R.place, R.here = key, db.places[key] end
+-- And R.px, its sizes in screen pixels: at the scale `one` a unit of the grid is a pixel,
+-- so every edge is one sharp pixel whatever the UI scale (System.md, GetPhysicalScreenSize).
+R.px = {}
+function R.Use(key)
+    R.place, R.here = key, db.places[key]
+    local s, p = R.here, R.px
+    local _, screen = GetPhysicalScreenSize()
+    p.one = 768 / screen / UIParent:GetEffectiveScale()
+    local function Pixels(size) return math.floor(size * s.scale / p.one + 0.5) end
+    p.width, p.height, p.gap = Pixels(s.width), Pixels(s.height), Pixels(s.gap)
+    p.pad = math.max(2, Pixels(2)) -- from a box's edge to what is in it
+    p.name, p.number = Pixels(s.textSize), Pixels(s.textSize - 1)
+    p.line = p.name + 2 * p.pad - 2 -- from the box's top to the number: the name, a gap over it and one under it
+    p.buff, p.debuff, p.small = Pixels(s.buffIcon), Pixels(s.debuffSize) + 2, Pixels(8) -- their edges in them
+    p.digits = Pixels(14) -- the smallest icon with room for a countdown
+end
+R.Use("party")
 
 -- What a page row runs when its value changes: R.apply[key](place).
 R.apply = {}

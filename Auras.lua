@@ -1,14 +1,11 @@
--- Icons inside each member, chosen by kind as Cell does (enderneko/Cell,
--- Defaults): your heals over time and shields in one row, debuffs in another
--- (the ones you can remove first), crowd control large in the centre, a big
--- defensive, a corner for a heal over time someone else cast, your missing buffs
--- out of combat, and the dispel border's colour. Each row sits in the corner the
--- place's Layout page names. Read with ClassicAPI's C_UnitAuras (the UnitAuras
--- section); kept current by UNIT_AURA_DELTA.
+-- Icons along the bottom of each member, chosen by kind as Cell does (enderneko/Cell,
+-- Defaults): from the right, crowd control (large), debuffs (the ones you can remove
+-- first) and a big defensive; from the left, your heals over time and shields, one someone
+-- else cast, and out of combat your missing buff. And the dispel border's colour. Read
+-- with ClassicAPI's C_UnitAuras (the UnitAuras section); kept current by UNIT_AURA_DELTA.
 local _, R = ...
 
-local GAP, DARK = 2, { r = 0.15, g = 0.15, b = 0.15 } -- the gap between icons; a buff's border
-local INSET = R.EDGE + 1 -- from the bar's edge: the icons keep clear of the dispel border
+local DARK = { r = 0.1, g = 0.1, b = 0.1 } -- a buff's edge
 local LONG = 300 -- seconds: a buff of yours this long or longer is a long buff (blessings last 5 minutes)
 
 -- What a spell's own effects say it is (### C_Spell.GetSpellEffectInfo; the aura codes:
@@ -74,10 +71,9 @@ local function Keep(list, n, icon, stacks, dispel, duration, expires, id, instan
 end
 
 -- Your buffs on the member into b.buffs: heals over time and shields, then (the
--- page's Your long buffs) the rest you cast. In the same pass: the first heal over
--- time someone else cast, for the corner; the first big defensive; and the kinds of
--- your long buffs the member has, for Missing. One GetAuraSlots call (###
--- C_UnitAuras.GetAuraSlots).
+-- page's Long buffs) the rest you cast. In the same pass: the first heal over time
+-- someone else cast, the first big defensive, and the kinds of your long buffs the
+-- member has, for Missing. One GetAuraSlots call (### C_UnitAuras.GetAuraSlots).
 local kinds, dirty = {}, nil -- dirty: a member's kinds changed since Missing last asked
 local function ReadBuffs(b, s)
     local list, n, hot, unit = b.buffs, 0, nil, b.unit
@@ -113,7 +109,7 @@ local function ReadBuffs(b, s)
         end
     end
     list.n = n
-    b.hotIcon = hot
+    b.other.icon = hot
     -- The kinds changed: Missing asks the group again (Grid.lua's roster pass, or a
     -- delta's pass in the next frame).
     local old, changed = b.kinds, false
@@ -166,60 +162,56 @@ local function ReadDebuffs(b, s)
 end
 
 local function NewIcon(b)
-    local icon = CreateFrame("Frame", nil, b.health)
-    icon:SetFrameLevel(b.health:GetFrameLevel() + 2)
+    local icon = CreateFrame("Frame", nil, b.top)
     icon.border = icon:CreateTexture(nil, "BACKGROUND")
-    icon.border:SetPoint("TOPLEFT", icon, "TOPLEFT", -1, 1)
-    icon.border:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 1, -1)
-    icon.border:SetTexture("Interface\\Buttons\\WHITE8X8")
+    icon.border:SetAllPoints(icon)
     icon.tex = icon:CreateTexture(nil, "ARTWORK")
-    icon.tex:SetAllPoints(icon)
+    icon.tex:SetPoint("TOPLEFT", icon, "TOPLEFT", 1, -1)
+    icon.tex:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", -1, 1)
     icon.tex:SetTexCoord(0.07, 0.93, 0.07, 0.93)
     -- The client counts down (### CreateFrame("Cooldown"...): no template needed;
     -- 1.12's is a Model's, Cooldown.xml).
     icon.cd = CreateFrame("Cooldown", nil, icon)
-    icon.cd:SetAllPoints(icon)
+    icon.cd:SetAllPoints(icon.tex)
     icon.cd:SetReverse(true)
     icon.cd:SetDrawBling(false)
-    icon.count = icon:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
+    icon.count = icon:CreateFontString(nil, "OVERLAY")
     icon.count:SetPoint("BOTTOMRIGHT", icon, "BOTTOMRIGHT", 1, 0)
     icon:Hide()
     return icon
 end
 
--- The rows' pool of icons (made as auras need them), the lists, the corner, and
--- the three single icons: crowd control, defensive, missing buff.
+-- The icons (made as auras need them) and the lists. `other` and `missing` are records
+-- of one icon, nil while there is none.
 function R.NewIcons(b)
     b.icons, b.buffs, b.debuffs, b.cc, b.def, b.kinds = {}, { n = 0 }, { n = 0 }, { n = 0 }, { n = 0 }, {}
-    b.missing = { stacks = 1, duration = 0, expires = 0 } -- the missing buff's record; icon nil: none
-    b.hot = b.health:CreateTexture(nil, "OVERLAY")
-    b.hot:SetWidth(7); b.hot:SetHeight(7)
-    b.hot:SetPoint("BOTTOMLEFT", b.health, "BOTTOMLEFT", INSET, INSET)
-    b.hot:SetTexCoord(0.1, 0.9, 0.1, 0.9)
-    b.hot:Hide()
-    b.more = b.health:CreateFontString(nil, "OVERLAY", "NumberFontNormalSmall")
-    b.ccIcon, b.defIcon, b.missIcon = NewIcon(b), NewIcon(b), NewIcon(b)
-    b.ccIcon:SetFrameLevel(b.health:GetFrameLevel() + 3)
-    b.missIcon:SetAlpha(0.5)
+    b.other = { stacks = 1, duration = 0, expires = 0 }   -- a heal over time someone else cast
+    b.missing = { stacks = 1, duration = 0, expires = 0 } -- a long buff of yours the member lacks
 end
 
--- `icon` showing record `a` at `size`, at `x`, `y` from the bar's `point`.
-local function Show(b, icon, a, size, point, x, y, debuff)
-    if icon.size ~= size or icon.x ~= x or icon.y ~= y or icon.point ~= point then
-        icon.size, icon.x, icon.y, icon.point = size, x, y, point
+-- `icon` showing record `a`, `size` pixels with its edge, `x` from the box's bottom left
+-- or bottom right corner. A debuff's edge has its type's colour; `faint`: half there.
+local function Show(b, icon, a, size, point, x, debuff, faint)
+    if icon.size ~= size then
+        icon.size = size
         icon:SetWidth(size); icon:SetHeight(size)
+        icon.count:SetFont(R.FONT, math.max(8, math.floor(size * 0.6)), "OUTLINE")
+        icon.cd:GetCountdownFontString():SetFont(R.FONT, math.max(8, math.floor(size * 0.65)), "OUTLINE")
+    end
+    local hide = size < R.px.digits -- a small one has the sweep alone, as Cell's
+    if icon.hide ~= hide then icon.hide = hide; icon.cd:SetHideCountdownNumbers(hide) end
+    if icon.x ~= x or icon.y ~= b.floor or icon.point ~= point then
+        icon.x, icon.y, icon.point = x, b.floor, point
         icon:ClearAllPoints()
-        icon:SetPoint(point, b.health, point, x, y)
-        icon.cd:GetCountdownFontString():SetFont(STANDARD_TEXT_FONT, math.max(6, math.min(11, size - 3)), "OUTLINE")
+        icon:SetPoint(point, b, point, x, b.floor)
     end
     if icon.path ~= a.icon then icon.path = a.icon; icon.tex:SetTexture(a.icon) end
     local c = debuff and DebuffTypeColor[a.dispel or "none"] or DARK
-    if icon.c ~= c then icon.c = c; icon.border:SetVertexColor(c.r, c.g, c.b) end
+    if icon.c ~= c then icon.c = c; icon.border:SetTexture(c.r, c.g, c.b) end
+    local alpha = faint and 0.5 or 1
+    if icon.alpha ~= alpha then icon.alpha = alpha; icon:SetAlpha(alpha) end
     local stacks = a.stacks and a.stacks > 1 and a.stacks or nil
     if icon.stacks ~= stacks then icon.stacks = stacks; icon.count:SetText(stacks or "") end
-    -- Small icons keep the stack count and the sweep; the numbers would not fit.
-    local hide = size < 8 or stacks ~= nil and size < 14
-    if icon.hideNumbers ~= hide then icon.hideNumbers = hide; icon.cd:SetHideCountdownNumbers(hide) end
     if icon.expires ~= a.expires or icon.duration ~= a.duration then
         icon.expires, icon.duration = a.expires, a.duration
         if a.duration > 0 then icon.cd:SetCooldown(a.expires - a.duration, a.duration) else icon.cd:Clear() end
@@ -230,77 +222,42 @@ local function Hide(icon)
     if icon:IsShown() then icon:Hide(); icon.expires = nil; icon.cd:Clear() end
 end
 
--- A row in a corner: the pixels each corner holds so far, and the corner beside it
--- on the same edge, which shares the edge's room.
-local taken = {}
-local BESIDE = { TOPLEFT = "TOPRIGHT", TOPRIGHT = "TOPLEFT", BOTTOMLEFT = "BOTTOMRIGHT", BOTTOMRIGHT = "BOTTOMLEFT" }
-local LEFT = { TOPLEFT = true, BOTTOMLEFT = true }
-local TOP = { TOPLEFT = true, TOPRIGHT = true }
-local function At(spot, along) return LEFT[spot] and along or -along, TOP[spot] and -INSET or INSET end
-local function Row(b, list, from, most, size, spot, room, debuff)
-    local n = math.min(list.n, most, math.floor((room - taken[spot] - taken[BESIDE[spot]] + GAP) / (size + GAP)))
-    for i = 1, math.max(n, 0) do
-        local icon = b.icons[from + i]
-        if not icon then icon = NewIcon(b); b.icons[from + i] = icon end
-        local x, y = At(spot, INSET + taken[spot])
-        Show(b, icon, list[i], size, spot, x, y, debuff)
-        taken[spot] = taken[spot] + size + GAP
-    end
-    return math.max(n, 0)
+-- One more icon from the left end of the row or from its right, if the two ends leave it
+-- room. One that reaches up to the health number takes the number's room at that end.
+local taken, high, shown = { L = 0, R = 0 }, { L = 0, R = 0 }, 0
+local function Put(b, side, a, size, debuff, faint)
+    local p = R.px
+    size = math.min(size, b.tall)
+    if taken.L + taken.R + size > p.width - 2 * p.pad then return end
+    shown = shown + 1
+    local icon = b.icons[shown]
+    if not icon then icon = NewIcon(b); b.icons[shown] = icon end
+    local x = p.pad + taken[side]
+    if side == "L" then Show(b, icon, a, size, "BOTTOMLEFT", x, debuff, faint)
+    else Show(b, icon, a, size, "BOTTOMRIGHT", -x, debuff, faint) end
+    taken[side] = taken[side] + size + p.pad - 1
+    if size > b.under then high[side] = taken[side] end
 end
 
--- The free corner of the top edge for the defensive: the one no row names.
-local function DefensiveSpot(s)
-    for _, spot in ipairs({ "TOPRIGHT", "TOPLEFT", "BOTTOMRIGHT", "BOTTOMLEFT" }) do
-        if spot ~= s.buffSpot and spot ~= s.debuffSpot then return spot end
-    end
-end
-
--- Lay out the member's auras: the corner and the missing buff at the bottom left,
--- the defensive in a free corner, your buffs and the debuffs in their corners as far
--- as the page's numbers and the room allow ("+N" counts the debuffs that do not
--- show), crowd control in the centre.
+-- The member's icons in one row along the bottom, under the name: crowd control (large),
+-- the debuffs and a big defensive from the right; your heals over time, someone else's
+-- and the missing buff from the left; as many as the page's numbers and the room allow.
+-- None on the dead and the offline. The health number gives way where they need its room.
 function R.Place(b)
-    local s = R.here
-    local hot, miss = b.hotIcon, b.missing.icon and b.missing
-    if hot and b.hotPath ~= hot then b.hotPath = hot; b.hot:SetTexture(hot) end
-    if b.hotOn ~= (hot ~= nil) then b.hotOn = hot ~= nil; b.hot:SetShown(b.hotOn) end
-    local hh = b.health:GetHeight()
-    local cap = math.max(4, hh - 4)
-    local room = s.width - 2 * INSET
-    taken.TOPLEFT, taken.TOPRIGHT, taken.BOTTOMLEFT, taken.BOTTOMRIGHT = 0, 0, hot and 8 or 0, 0
-    if miss then
-        Show(b, b.missIcon, miss, 7, "BOTTOMLEFT", INSET + taken.BOTTOMLEFT, INSET)
-        taken.BOTTOMLEFT = taken.BOTTOMLEFT + 8
-    else
-        Hide(b.missIcon)
+    local s, p = R.here, R.px
+    taken.L, taken.R, high.L, high.R, shown = 0, 0, 0, 0, 0
+    if not b.state then
+        if b.cc.n > 0 then Put(b, "R", b.cc[1], math.floor(p.debuff * 1.4), true) end
+        for i = 1, math.min(b.buffs.n, s.buffMax) do Put(b, "L", b.buffs[i], p.buff) end
+        for i = 1, math.min(b.debuffs.n, s.debuffMax) do Put(b, "R", b.debuffs[i], p.debuff, true) end
+        if b.def.n > 0 then Put(b, "R", b.def[1], p.debuff) end
+        if b.other.icon then Put(b, "L", b.other, p.small) end
+        if b.missing.icon then Put(b, "L", b.missing, p.small, nil, true) end
     end
-    local ds = math.min(s.debuffSize, cap)
-    if b.def.n > 0 then
-        local spot = DefensiveSpot(s)
-        local x, y = At(spot, INSET + taken[spot])
-        Show(b, b.defIcon, b.def[1], ds, spot, x, y)
-        taken[spot] = taken[spot] + ds + GAP
-    else
-        Hide(b.defIcon)
-    end
-    local sb = Row(b, b.buffs, 0, s.buffMax, math.min(s.buffIcon, cap), s.buffSpot, room)
-    local sd = Row(b, b.debuffs, sb, s.debuffMax, ds, s.debuffSpot, room, true)
-    for i = sb + sd + 1, #b.icons do Hide(b.icons[i]) end
-    local more, spot = b.debuffs.n - sd, s.debuffSpot
-    local x, y = At(spot, INSET + taken[spot])
-    if b.moreAt ~= x or b.moreSpot ~= spot then
-        b.moreAt, b.moreSpot = x, spot
-        b.more:ClearAllPoints()
-        b.more:SetPoint(spot, b.health, spot, x, y)
-    end
-    if b.moreN ~= more then b.moreN = more; b.more:SetText(more > 0 and "+" .. more or "") end
-    if b.cc.n > 0 then
-        local size = math.min(cap, math.max(ds, math.floor(hh * 0.65)))
-        Show(b, b.ccIcon, b.cc[1], size, "CENTER", 0, 0, true)
-    else
-        Hide(b.ccIcon)
-    end
+    for i = shown + 1, #b.icons do Hide(b.icons[i]) end
+    -- Half of "-2.2K", with a little air, on the side that holds more.
+    b.clear = p.width / 2 - p.pad - math.max(high.L, high.R) >= p.number * 1.2
+    R.Number(b)
 end
 
 -- Read the member's auras again and lay them out.
@@ -397,29 +354,29 @@ function R.MissingSoon()
     if not pending then pending = true; C_Timer.After(0, missing) end
 end
 
--- The preview: your heals on the first two members, a defensive on the first, a
--- Magic debuff you can remove on the second and a sheep in its centre, two debuffs
--- and someone's heal on the third, a missing buff on the fifth.
+-- The preview, a kind or two on each member: your heals and a defensive on the first, a
+-- sheep on the second, two debuffs you can remove on the third, someone else's heal and a
+-- missing buff on the fifth.
 local SAMPLES = { "Interface\\Icons\\Spell_Holy_Renew", "Interface\\Icons\\Spell_Holy_PowerWordShield",
     "Interface\\Icons\\Spell_Nature_Rejuvenation", "Interface\\Icons\\Ability_Warrior_ShieldWall",
-    "Interface\\Icons\\Spell_Nature_Polymorph", "Interface\\Icons\\Spell_Holy_WordFortitude" }
+    "Interface\\Icons\\Spell_Nature_Polymorph", "Interface\\Icons\\Spell_Holy_WordFortitude",
+    "Interface\\Icons\\Spell_Shadow_ShadowWordPain", "Interface\\Icons\\Spell_Frost_FrostNova" }
 local function Sample(list, n, dispel, first)
     for i = 1, n do
         list[i] = list[i] or {}
         local a = list[i]
-        a.icon, a.stacks, a.dispel, a.duration, a.expires, a.id, a.instance = SAMPLES[first or (i - 1) % 2 + 1], 1,
-            dispel, 0, 0, 0, nil
+        a.icon, a.stacks, a.dispel, a.duration, a.expires, a.id, a.instance = SAMPLES[first + i - 1], 1, dispel, 0, 0, 0, nil
     end
     list.n = n
 end
 function R.SampleAuras(b, m)
     local s = R.here
-    Sample(b.buffs, s.buffs and m <= 2 and 2 or 0)
-    Sample(b.debuffs, s.debuffs and (m == 2 and 1 or m == 3 and 2) or 0, "Magic")
+    Sample(b.buffs, s.buffs and m == 1 and 2 or 0, nil, 1)
     Sample(b.def, s.defensives and m == 1 and 1 or 0, nil, 4)
     Sample(b.cc, s.cc and m == 2 and 1 or 0, "Magic", 5)
-    b.hotIcon = s.hots and m == 3 and SAMPLES[3] or nil
+    Sample(b.debuffs, s.debuffs and m == 3 and 2 or 0, "Magic", 7)
+    b.other.icon = s.hots and m == 5 and SAMPLES[3] or nil
     b.missing.icon = s.missing and m == 5 and SAMPLES[6] or nil
-    R.Dispel(b, m == 2 and "Magic" or nil)
+    R.Dispel(b, m == 3 and "Magic" or nil)
     R.Place(b)
 end

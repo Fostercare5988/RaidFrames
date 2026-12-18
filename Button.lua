@@ -1,15 +1,19 @@
--- One member: health over a thin power bar, the name with its health under it,
--- heals on their way, range, raid mark, leader crown, the ready check's mark, the
--- attackers (a strip or their count), your target's outline and the dispel border.
--- Each part is written only when it changes, and shows as the place's page says (R.here).
+-- One member: a solid box with a one-pixel edge, health over a thin power bar, the name at
+-- the top with its health or state under it, icons along the bottom (Auras.lua). Then heals
+-- on their way, range, raid mark, leader crown, the ready check's mark, the attackers (a
+-- strip or their count), your target's outline and the dispel border. Sizes are screen
+-- pixels (R.px, Core.lua), and each part has its own room: nothing covers a name. Each is
+-- written only when it changes, and shows as the place's page says (R.here).
 local _, R = ...
 
 local Text = R.Text
-local BAR, WHITE = "Interface\\AddOns\\RaidFrames\\img\\bar.tga", "Interface\\Buttons\\WHITE8X8"
-local BACKDROP = { bgFile = WHITE, edgeFile = WHITE, edgeSize = 1, insets = { left = 0, right = 0, top = 0, bottom = 0 } }
+local WHITE = "Interface\\Buttons\\WHITE8X8"
+R.FONT = "Fonts\\ARIALN.TTF" -- the game's narrow font: more of a long name fits
+local EASE = Enum.StatusBarInterpolation.ExponentialEaseOut -- a bar glides to its value (Frame.md, statusBar:SetValue)
+local TONE = 0.85 -- of the class colour: a white name reads on a priest and a rogue too
 local GREEN = { r = 0.2, g = 0.9, b = 0.2 }
+local MANA = { r = 0.2, g = 0.55, b = 1 } -- the game's own blue is too dark for a thin bar (Cell says so too)
 local CROWNS = { "Interface\\GroupFrame\\UI-Group-AssistantIcon", "Interface\\GroupFrame\\UI-Group-LeaderIcon" }
-R.EDGE = 2 -- the dispel border's width; the icons keep inside it
 -- Health states other than a number.
 local OFF, GHOST, DEAD, RES = -1, -2, -3, -4
 local NUMBERS = {} -- the attackers' count as text, made once
@@ -17,49 +21,41 @@ for i = 1, 151 do NUMBERS[i] = tostring(i) end
 -- The health texts, each made the first time it shows and kept: a member's health
 -- changes many times a second, and a new string each time is garbage.
 local PERCENT, MISSING = {}, {}
-local STATES = { [OFF] = "|cff888888Off|r", [GHOST] = "|cffaaaaaaGhost|r", [DEAD] = "|cffff2020Dead|r",
+local STATES = { [OFF] = "|cff8c8c8cOff|r", [GHOST] = "|cffabababGhost|r", [DEAD] = "|cffff4d4dDead|r",
     [RES] = "|cff40ff40Res|r" }
 
 local function Bar(parent, a, b, y)
     local bar = CreateFrame("StatusBar", nil, parent)
     bar:SetPoint(a, parent, a, 1, y)
     bar:SetPoint(b, parent, b, -1, y)
-    bar:SetStatusBarTexture(BAR)
+    bar:SetStatusBarTexture(WHITE)
     bar.bg = bar:CreateTexture(nil, "BACKGROUND")
     bar.bg:SetAllPoints(bar)
-    bar.bg:SetTexture(BAR)
     return bar
 end
 
--- A bar and its background, a fifth as bright, in colour `c` (a table that stays).
-local function Paint(bar, c)
+-- A bar in colour `c` (a table that stays), `tone` as bright; its empty part a fifth.
+local function Paint(bar, c, tone)
     if bar.c == c then return end
     bar.c = c
-    bar:SetStatusBarColor(c.r, c.g, c.b)
-    bar.bg:SetVertexColor(c.r * 0.2, c.g * 0.2, c.b * 0.2)
+    bar:SetStatusBarColor(c.r * tone, c.g * tone, c.b * tone)
+    bar.bg:SetTexture(c.r * 0.2, c.g * 0.2, c.b * 0.2)
 end
 
-local function Fill(bar, value, max)
+-- `ease`: EASE, or nil to show the value at once.
+local function Fill(bar, value, max, ease)
     if bar.max ~= max then bar.max = max; bar:SetMinMaxValues(0, max)
     elseif bar.value == value then return end
     bar.value = value
-    bar:SetValue(value)
+    bar:SetValue(value, ease)
 end
 
-local function Font(parent)
-    local fs = parent:CreateFontString(nil, "OVERLAY")
-    fs:SetTextColor(1, 1, 1)
-    fs:SetShadowOffset(0.8, -0.8)
-    return fs
-end
-
-local function Square(parent, size, point, x, y)
+local function Square(parent)
     local t = parent:CreateTexture(nil, "OVERLAY")
-    t:SetWidth(size); t:SetHeight(size)
-    t:SetPoint(point, parent, point, x, y)
     t:Hide()
     return t
 end
+local function Side(t, size) t:SetWidth(size); t:SetHeight(size) end
 
 -- The unit attributes make a click target the member (or cast the spell on the
 -- cursor on it), a right-click open its menu, and hovering it the mouseover
@@ -74,43 +70,38 @@ local function Leave() GameTooltip:Hide() end
 
 function R.NewButton(parent, name)
     local b = CreateFrame("Button", name, parent)
-    b:SetBackdrop(BACKDROP)
-    b:SetBackdropColor(0, 0, 0, 0.9)
-    b:SetBackdropBorderColor(0, 0, 0, 1)
+    b:SetBackdrop({ bgFile = WHITE, edgeFile = WHITE, edgeSize = 1 })
+    b:SetBackdropColor(0.06, 0.06, 0.06)
+    b:SetBackdropBorderColor(0, 0, 0)
     b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
     b:SetAttribute("type1", "target")
     b:SetAttribute("type2", "menu")
     b:SetScript("OnEnter", Enter)
     b:SetScript("OnLeave", Leave)
     b.health, b.power = Bar(b, "TOPLEFT", "TOPRIGHT", -1), Bar(b, "BOTTOMLEFT", "BOTTOMRIGHT", 1)
-    b.predict = b.health:CreateTexture(nil, "BORDER") -- over the bar's background, beside its fill
-    b.predict:SetTexture(BAR)
-    b.predict:SetVertexColor(0.3, 1, 0.3, 0.5)
+    b.predict = b.health:CreateTexture(nil, "BORDER") -- over the bar's background, under its fill
+    b.predict:SetTexture(0.3, 1, 0.3, 0.5)
     b.predict:Hide()
-    -- The texts, marks and the aggro strip sit above the icons, so a debuff never hides a name.
+    -- All but the bars: it fades less than they do out of range (Look).
     local top = CreateFrame("Frame", nil, b)
     top:SetAllPoints(b)
-    top:SetFrameLevel(b:GetFrameLevel() + 5)
-    b.nameText, b.hp = Font(top), Font(top)
-    b.nameText:SetPoint("BOTTOM", b.health, "CENTER", 0, 0)
-    b.hp:SetPoint("TOP", b.health, "CENTER", 0, -1)
-    b.mark = Square(top, 12, "TOPRIGHT", 3, 5)
+    top:SetFrameLevel(b:GetFrameLevel() + 2)
+    b.top = top
+    b.nameText, b.hp, b.attackers = top:CreateFontString(nil, "OVERLAY"), top:CreateFontString(nil, "OVERLAY"),
+        top:CreateFontString(nil, "OVERLAY")
+    b.attackers:SetTextColor(1, 0.15, 0.1)
+    b.mark, b.crown, b.ready = Square(top), Square(top), Square(top)
     b.mark:SetTexture("Interface\\TargetingFrame\\UI-RaidTargetingIcons")
-    b.crown = Square(top, 8, "TOPLEFT", -3, 4)
-    b.ready = Square(top, 14, "LEFT", 3, 0)
-    b.aggro = top:CreateTexture(nil, "OVERLAY")
+    b.mark:SetPoint("RIGHT", b.nameText, "LEFT", -1, 0)
+    b.crown:SetPoint("BOTTOMLEFT", b, "TOPLEFT", 1, -2)
+    b.aggro = Square(top)
     b.aggro:SetTexture(1, 0, 0, 1)
     b.aggro:SetPoint("TOPLEFT", b.health, "TOPLEFT", 0, 0)
     b.aggro:SetPoint("BOTTOMLEFT", b.health, "BOTTOMLEFT", 0, 0)
-    b.aggro:SetWidth(2)
-    b.aggro:Hide()
-    b.attackers = top:CreateFontString(nil, "OVERLAY")
-    b.attackers:SetPoint("LEFT", b.health, "LEFT", 3, 0)
-    b.attackers:SetTextColor(1, 0.15, 0.1)
-    b.border = CreateFrame("Frame", nil, b)
+    b.border = CreateFrame("Frame", nil, top)
     b.border:SetAllPoints(b)
-    b.border:SetFrameLevel(b:GetFrameLevel() + 6)
-    b.border:SetBackdrop({ edgeFile = WHITE, edgeSize = R.EDGE })
+    b.border:SetFrameLevel(top:GetFrameLevel() + 3)
+    b.border:SetBackdrop({ edgeFile = WHITE, edgeSize = 2 })
     b.border:Hide()
     R.NewIcons(b)
     R.Size(b)
@@ -118,20 +109,48 @@ function R.NewButton(parent, name)
     return b
 end
 
--- The place's sizes; the power bar takes room only while it shows. The icons
--- follow at their next layout.
-function R.Size(b)
-    local w, h, s = R.here.width, R.here.height, R.here.textSize
-    local ph = b.powerShown and math.max(2, math.floor(h / 10)) or 0
-    b:SetWidth(w); b:SetHeight(h)
-    b.health:SetHeight(h - 2 - (ph > 0 and ph + 1 or 0))
+-- The power bar takes room only while it shows. `floor`: where the icons stand, from the
+-- box's bottom; `tall` and `under`: the room from there up to the name and to the number.
+local function Heights(b)
+    local p = R.px
+    local ph = b.powerShown and math.max(2, math.floor(p.height / 16)) or 0
+    b.health:SetHeight(p.height - 2 - (ph > 0 and ph + 1 or 0))
     b.power:SetHeight(math.max(1, ph))
     b.power:SetShown(ph > 0)
-    b.nameText:SetFont(STANDARD_TEXT_FONT, s)
-    b.hp:SetFont(STANDARD_TEXT_FONT, math.max(6, s - 1))
-    b.nameText:SetWidth(w - 8)
-    b.hp:SetWidth(w - 8)
-    b.attackers:SetFont(STANDARD_TEXT_FONT, s, "OUTLINE")
+    b.floor = ph > 0 and ph + 3 or p.pad
+    b.tall = math.max(6, p.height - b.floor - p.name - p.pad - 1)
+    b.under = p.height - b.floor - p.line - p.number
+    b.ready:SetPoint("BOTTOM", b, "BOTTOM", 0, b.floor)
+    Side(b.ready, math.min(p.digits, b.tall))
+end
+
+-- The place's sizes. The name and the icons follow when the member is drawn.
+function R.Size(b)
+    local p = R.px
+    b:SetWidth(p.width); b:SetHeight(p.height)
+    b.nameText:SetFont(R.FONT, p.name, "OUTLINE")
+    b.hp:SetFont(R.FONT, p.number, "OUTLINE")
+    b.hp:SetPoint("TOP", b, "TOP", 0, -p.line)
+    b.attackers:SetFont(R.FONT, p.number, "OUTLINE")
+    b.attackers:SetPoint("TOPLEFT", b, "TOPLEFT", p.pad, -p.line)
+    b.aggro:SetWidth(p.pad - 1)
+    Side(b.mark, p.name)
+    Side(b.crown, p.small)
+    Heights(b)
+end
+
+-- The name on one line, a raid mark before it: without its realm (a battleground names
+-- players "Name-NZ"), cut to the letters that fit, as Cell does.
+local function Name(b)
+    local p, fs = R.px, b.nameText
+    local lead = b.markIndex and p.name + 1 or 0
+    local name = string.gsub(b.full or "", "%-.*", "")
+    fs:SetPoint("TOP", b, "TOP", math.floor(lead / 2), 1 - p.pad)
+    fs:SetText(name)
+    while #name > 1 and fs:GetStringWidth() > p.width - 2 * p.pad - lead do
+        name = string.sub(name, 1, -2)
+        fs:SetText(name)
+    end
 end
 
 -- Class colour and name. The raid roster knows both for every member;
@@ -140,10 +159,10 @@ end
 function R.Identity(b)
     local class = b.class or select(2, UnitClass(b.unit))
     if not class and b.name then class = select(2, C_PlayerCache.GetPlayerInfoByName(b.name)) end
-    Paint(b.health, class and C_ClassColor.GetClassColor(class) or GREEN)
-    local name = b.name
-    if not name or name == UNKNOWNOBJECT then name = UnitName(b.unit) end
-    Text(b.nameText, name or "")
+    Paint(b.health, class and C_ClassColor.GetClassColor(class) or GREEN, TONE)
+    b.full = b.name
+    if not b.full or b.full == UNKNOWNOBJECT then b.full = UnitName(b.unit) end
+    Name(b)
 end
 
 -- What the text under the name shows while the member lives: missing points,
@@ -174,6 +193,22 @@ local function HealthText(b, key)
     Text(b.hp, text)
 end
 
+-- The number shows while no icon needs its room (R.Place says so), a state always; a
+-- ready check's mark takes the place of both.
+function R.Number(b)
+    local on = not b.readyMark and (b.state ~= nil or b.clear == true)
+    if b.numberOn ~= on then b.numberOn = on; b.hp:SetShown(on) end
+end
+
+-- Out of range the bars fade into the box, which stays solid, and the name stays
+-- readable; dead, a ghost or offline there are no bars and the name is grey.
+local function Look(b)
+    local bars, rest, shade = b.state and 0 or b.near and 1 or 0.38, b.near and 1 or 0.7, b.state and 0.65 or 1
+    if b.bars ~= bars then b.bars = bars; b.health:SetAlpha(bars); b.power:SetAlpha(bars) end
+    if b.rest ~= rest then b.rest = rest; b.top:SetAlpha(rest) end
+    if b.shade ~= shade then b.shade = shade; b.nameText:SetTextColor(shade, shade, shade) end
+end
+
 -- Off, or dead or a ghost with a resurrection on its way (Res; ###
 -- UnitHasIncomingResurrection: true from the cast's start to its end), or nil.
 local function State(unit)
@@ -183,23 +218,33 @@ local function State(unit)
     return ghost and GHOST or dead and DEAD or nil
 end
 
-function R.Health(b)
+-- `ease`: EASE when the health moved, nil when the member is new on the button.
+local function Health(b, ease)
     local unit = b.unit
     local hp, max = UnitHealth(unit), UnitHealthMax(unit)
-    Fill(b.health, hp, max)
-    HealthText(b, State(unit) or Shown(hp, max))
+    Fill(b.health, hp, max, ease)
+    HealthText(b, b.state or Shown(hp, max))
     R.Predict(b)
+end
+function R.Health(b)
+    local state = State(b.unit)
+    if b.state ~= state then
+        b.state = state
+        Look(b)
+        R.Place(b) -- no icons on the dead
+    end
+    Health(b, EASE)
 end
 
 -- The heals on their way (Heals.lua) past the health, up to full: a lighter
--- stretch of the bar, moved only when its place or width in pixels changes.
+-- stretch of the bar, moved only when its place or width changes.
 function R.Predict(b)
     local bar = b.health
     local hp, max = bar.value or 0, bar.max or 0
     local inc = R.here.predict and b.guid and max > 0 and math.min(R.Incoming(b.guid), max - hp) or 0
     local x, width = 0, 0
     if inc > 0 then
-        local w = R.here.width - 2
+        local w = R.px.width - 2
         x, width = math.floor(w * hp / max + 0.5), math.floor(w * inc / max + 0.5)
     end
     if b.predictX == x and b.predictW == width then return end
@@ -213,31 +258,35 @@ function R.Predict(b)
 end
 
 -- Who has a power bar: mana users, everyone or no one (the page's Power bar).
-local function WantsPower(kind)
+local function WantsPower(b, kind)
     local mode = R.here.powerBar
-    return mode == "ALL" or mode == "MANA" and kind == 0
+    local want = mode == "ALL" or mode == "MANA" and kind == 0
+    if b.powerShown ~= want then b.powerShown = want; Heights(b) end
+    return want
 end
 
--- `token`: the event's powerType; the bar shows the unit's own power, so another
--- one (the player's combo points, ### UNIT_POWER_UPDATE) changes nothing here.
--- A druid's form changes the kind (UNIT_DISPLAYPOWER), and with it the bar.
+local function Power(b, kind, ease)
+    if not WantsPower(b, kind) then return end
+    local max = UnitManaMax(b.unit) -- vanillaforge-ignore: power-polled (on UNIT_POWER_UPDATE)
+    Fill(b.power, UnitMana(b.unit), max > 0 and max or 1, ease)
+    Paint(b.power, kind == 0 and MANA or ManaBarColor[kind] or MANA, 1)
+end
+-- `token`: the powerType of UNIT_POWER_UPDATE and UNIT_MAXPOWER. The bar shows the unit's
+-- own power, so another one (the player's combo points) changes nothing here.
 function R.Power(b, token)
     local kind, shown = UnitPowerType(b.unit)
-    if token and token ~= shown then return end
-    local want = WantsPower(kind)
-    if b.powerShown ~= want then b.powerShown = want; R.Size(b) end
-    if not want then return end
-    local max = UnitManaMax(b.unit) -- vanillaforge-ignore: power-polled (on UNIT_POWER_UPDATE)
-    Fill(b.power, UnitMana(b.unit), max > 0 and max or 1)
-    Paint(b.power, ManaBarColor[kind] or ManaBarColor[0])
+    if token == shown then Power(b, kind, EASE) end
+end
+-- A druid's form changes the kind (UNIT_DISPLAYPOWER), and with it the bar and the icons' room.
+function R.Form(b)
+    Power(b, (UnitPowerType(b.unit)))
+    R.Place(b)
 end
 
 -- `inRange`: UNIT_IN_RANGE_UPDATE's, or UnitInRange's when the member shows.
-local function Alpha(b, alpha)
-    if b.alpha ~= alpha then b.alpha = alpha; b:SetAlpha(alpha) end
-end
 function R.Range(b, inRange)
-    Alpha(b, not UnitIsConnected(b.unit) and 0.4 or (inRange or b.me or not R.here.range) and 1 or 0.45)
+    b.near = inRange or b.me or not R.here.range
+    Look(b)
 end
 
 function R.Mark(b, index)
@@ -246,6 +295,7 @@ function R.Mark(b, index)
     b.markIndex = index
     if index then SetRaidTargetIconTexture(b.mark, index) end
     b.mark:SetShown(index ~= nil)
+    Name(b)
 end
 
 -- rank: 2 the leader, 1 an assistant.
@@ -264,6 +314,7 @@ function R.Ready(b, mark)
     b.readyMark = mark
     if mark then b.ready:SetTexture(mark) end
     b.ready:SetShown(mark ~= nil)
+    R.Number(b)
 end
 
 -- `n`: how many enemies in view attack the member, or nil (Grid.lua counts them).
@@ -275,14 +326,14 @@ function R.Aggro(b, n)
     Text(b.attackers, mode == "COUNT" and n and NUMBERS[n] or "")
 end
 
--- Your target: the member's 1 px edge white, not black (Grid.lua finds it by
--- GUID). The dispel border lies over it while it shows.
+-- Your target: the box's edge white, not black (Grid.lua finds it by GUID). The
+-- dispel border lies over it while it shows.
 function R.Target(b, on)
     on = on and R.here.outline and true or false
     if b.targetOn == on then return end
     b.targetOn = on
     local c = on and 1 or 0
-    b:SetBackdropBorderColor(c, c, c, 1)
+    b:SetBackdropBorderColor(c, c, c)
 end
 
 -- `kind`: the dispel type of a debuff you can remove, or nil. The border takes its colour.
@@ -290,20 +341,22 @@ function R.Dispel(b, kind)
     local c = R.here.dispel and kind and DebuffTypeColor[kind] or nil
     if b.dispelC == c then return end
     b.dispelC = c
-    if c then b.border:SetBackdropBorderColor(c.r, c.g, c.b, 1) end
+    if c then b.border:SetBackdropBorderColor(c.r, c.g, c.b) end
     b.border:SetShown(c and true or false)
 end
 
--- Everything, when a member takes the button. The power bar first: it sets the heights.
+-- Everything, when a member takes the button: nothing glides from the last one's values.
 -- `aggro`: how many enemies in view attack the member, or nil.
 function R.Refresh(b, aggro)
-    b.hpKey, b.alpha, b.aggroOn, b.powerShown = nil, nil, nil, nil
-    b.me = UnitIsUnit(b.unit, "player") and true or false
+    local unit = b.unit
+    b.hpKey = nil -- the Health text choice may have changed
+    b.me = UnitIsUnit(unit, "player") and true or false
+    b.state = State(unit)
     R.Identity(b)
-    R.Power(b)
-    R.Health(b)
-    R.Range(b, UnitInRange(b.unit)) -- vanillaforge-ignore: range-poll-ticker (once as a member takes the button)
-    R.Mark(b, GetRaidTargetIndex(b.unit))
+    Power(b, (UnitPowerType(unit)))
+    Health(b)
+    R.Range(b, UnitInRange(unit)) -- vanillaforge-ignore: range-poll-ticker (once as a member takes the button)
+    R.Mark(b, GetRaidTargetIndex(unit))
     R.Crown(b, b.rank)
     R.Ready(b, R.Answer(b.name))
     R.Aggro(b, aggro)
@@ -317,23 +370,26 @@ local POWER = { WARRIOR = 1, ROGUE = 3 } -- the rest use mana
 local SAMPLE = { 0, 1500, 600, DEAD, 0 }
 function R.Sample(b, g, m)
     local class = CLASSES[(g + m) % 8 + 1]
-    Paint(b.health, C_ClassColor.GetClassColor(class))
-    Text(b.nameText, string.sub(class, 1, 1) .. string.lower(string.sub(class, 2)) .. m)
+    Paint(b.health, C_ClassColor.GetClassColor(class), TONE)
+    b.full = string.sub(class, 1, 1) .. string.lower(string.sub(class, 2)) .. m
+    Name(b)
     local kind = POWER[class] or 0
-    local want = WantsPower(kind)
-    if b.powerShown ~= want then b.powerShown = want; R.Size(b) end
-    Fill(b.power, 2100, 3000)
-    Paint(b.power, ManaBarColor[kind] or ManaBarColor[0])
+    if WantsPower(b, kind) then
+        Fill(b.power, 2100, 3000)
+        Paint(b.power, kind == 0 and MANA or ManaBarColor[kind], 1)
+    end
     local state = g == 8 and m == 5 and OFF or SAMPLE[m]
     local hp = state < 0 and 0 or 4000 - state
+    b.state = state < 0 and state or nil
     Fill(b.health, hp, 4000)
     b.hpKey = nil -- the Health text choice may have changed
-    HealthText(b, state < 0 and state or Shown(hp, 4000))
+    HealthText(b, b.state or Shown(hp, 4000))
     R.Predict(b)
-    R.Ready(b, nil)
-    Alpha(b, m == 5 and 0.45 or 1)
+    b.near = m ~= 5
+    Look(b)
     R.Mark(b, m == 1 and g or nil)
     R.Crown(b, g == 1 and m == 1 and 2 or 0)
+    R.Ready(b, nil)
     R.Aggro(b, m == 3 and 2 or nil)
     R.SampleAuras(b, m)
 end
