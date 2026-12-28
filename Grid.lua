@@ -213,7 +213,7 @@ local function Stand()
     fittedAt = at
     grid:ClearAllPoints()
     if at then
-        grid:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", math.floor(at[1] / one + 0.5), math.floor(at[2] / one + 0.5))
+        grid:SetPoint("TOPLEFT", UIParent, "BOTTOMLEFT", math.round(at[1] / one), math.round(at[2] / one))
     else
         grid:SetPoint("TOPLEFT", UIParent, "TOPLEFT", 20, -180)
     end

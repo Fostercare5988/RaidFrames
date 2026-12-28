@@ -245,7 +245,7 @@ function R.Predict(b)
     local x, width = 0, 0
     if inc > 0 then
         local w = R.px.width - 2
-        x, width = math.floor(w * hp / max + 0.5), math.floor(w * inc / max + 0.5)
+        x, width = math.round(w * hp / max), math.round(w * inc / max)
     end
     if b.predictX == x and b.predictW == width then return end
     b.predictX, b.predictW = x, width

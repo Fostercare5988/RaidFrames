@@ -69,7 +69,7 @@ function R.Use(key)
     local s, p = R.here, R.px
     local _, screen = GetPhysicalScreenSize()
     p.one = 768 / screen / UIParent:GetEffectiveScale()
-    local function Pixels(size) return math.floor(size * s.scale / p.one + 0.5) end
+    local function Pixels(size) return math.round(size * s.scale / p.one) end
     p.width, p.height, p.gap = Pixels(s.width), Pixels(s.height), Pixels(s.gap)
     p.pad = math.max(2, Pixels(2)) -- from a box's edge to what is in it
     p.name, p.number = Pixels(s.textSize), Pixels(s.textSize - 1)
